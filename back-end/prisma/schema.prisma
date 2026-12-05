@@ -1,15 +1,336 @@
-// This is your Prisma schema file,
-// learn more about it in the docs: https://pris.ly/d/prisma-schema
-
-// Looking for ways to speed up your queries, or scale easily with your serverless or edge functions?
-// Try Prisma Accelerate: https://pris.ly/cli/accelerate-init
+// =====================================================================
+// MaSanté — Healthcare appointment booking platform
+// Prisma 6 + PostgreSQL (Supabase)
+//
+// IMPORTANT: this schema is meant to be used together with
+// `db_constraints.sql` (exclusion constraints, CHECKs, triggers),
+// which covers rules Prisma cannot express (anti double-booking, etc.).
+// =====================================================================
 
 generator client {
-  provider = "prisma-client"
-  output   = "../generated/prisma"
+  provider = "prisma-client-js"
 }
 
 datasource db {
-  provider = "postgresql"
-  url      = env("DATABASE_URL")
+  provider  = "postgresql"
+  url       = env("DATABASE_URL") // pooled connection (runtime)
+  directUrl = env("DIRECT_URL") // direct connection (migrations)
+}
+
+// ---------------------------------------------------------------------
+// ENUMS
+// ---------------------------------------------------------------------
+
+/// Discriminator for the Utilisateur inheritance (Patient / Medecin / Administrateur)
+enum Role {
+  PATIENT
+  DOCTOR
+  ADMIN
+}
+
+/// UML: StatutCompte (EN_ATTENTE, ACTIF, SUSPENDU, REFUSE)
+enum AccountStatus {
+  PENDING
+  ACTIVE
+  SUSPENDED
+  REJECTED
+}
+
+/// UML: Patient.sexe was a free String; restricted to a fixed set
+enum Gender {
+  MALE
+  FEMALE
+}
+
+/// UML: JourSemaine
+enum Weekday {
+  MONDAY
+  TUESDAY
+  WEDNESDAY
+  THURSDAY
+  FRIDAY
+  SATURDAY
+  SUNDAY
+}
+
+/// UML: StatutRendezVous (PLANIFIE, CONFIRME, ANNULE, TERMINE, ABSENT)
+/// Active statuses (they occupy the slot): PLANNED, CONFIRMED
+enum AppointmentStatus {
+  PLANNED
+  CONFIRMED
+  CANCELLED
+  COMPLETED
+  ABSENT
+}
+
+/// UML: StatutAbonnement (ACTIF, EXPIRE, ANNULE) + PENDING (recommendation:
+/// the subscription exists before its first payment succeeds)
+enum SubscriptionStatus {
+  PENDING
+  ACTIVE
+  EXPIRED
+  CANCELLED
+}
+
+/// UML: StatutPaiement (EN_ATTENTE, REUSSI, ECHOUE, REMBOURSE)
+enum PaymentStatus {
+  PENDING
+  SUCCEEDED
+  FAILED
+  REFUNDED
+}
+
+/// UML: Paiement.modePaiement was a free String; no card data is ever stored
+enum PaymentMethod {
+  CARD
+  BANK_TRANSFER
+  CASH
+  MOBILE_WALLET
+  OTHER
+}
+
+// ---------------------------------------------------------------------
+// USERS (Utilisateur + 3 role profiles)
+// ---------------------------------------------------------------------
+
+/// UML: Utilisateur (abstract). Common data only.
+model User {
+  id           String        @id @default(uuid()) @db.Uuid
+  email        String        @unique // stored lowercase (CHECK in SQL)
+  passwordHash String // hash (argon2/bcrypt), never the plain password
+  firstName    String // UML: prenom
+  lastName     String // UML: nom
+  phone        String // UML: telephone
+  role         Role // immutable after creation (trigger in SQL)
+  status       AccountStatus @default(PENDING)
+  createdAt    DateTime      @default(now()) @db.Timestamptz(3) // UML: dateCreation
+  updatedAt    DateTime      @updatedAt @db.Timestamptz(3)
+
+  patient       Patient?
+  doctor        Doctor?
+  administrator Administrator?
+
+  @@index([role, status])
+  @@index([lastName, firstName])
+}
+
+/// UML: Patient (extends Utilisateur). PK = FK to User (shared primary key).
+model Patient {
+  userId      String    @id @db.Uuid
+  dateOfBirth DateTime? @db.Date // UML: dateNaissance
+  address     String? // UML: adresse
+  gender      Gender? // UML: sexe
+
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  appointments Appointment[]
+}
+
+/// UML: Medecin (extends Utilisateur)
+model Doctor {
+  userId               String    @id @db.Uuid
+  licenseNumber        String    @unique // UML: numeroLicence
+  biography            String? // UML: biographie
+  specialtyId          String    @db.Uuid // exactly ONE specialty (replaces UML attribute + association "exerce")
+  consultationFee      Decimal   @db.Decimal(10, 2) // UML: tarifConsultation (was float)
+  consultationDuration Int       @default(30) // UML: dureeConsultation, in minutes (slot length)
+  verifiedAt           DateTime? @db.Timestamptz(3) // set when an admin verifies the licence
+  verifiedById         String?   @db.Uuid
+
+  user             User             @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  specialty        Specialty        @relation(fields: [specialtyId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  verifiedBy       Administrator?   @relation("DoctorVerification", fields: [verifiedById], references: [userId], onDelete: SetNull, onUpdate: Cascade)
+  cabinet          Cabinet? // optional 1-1: doctor may register before creating the cabinet
+  weeklySchedules  WeeklySchedule[]
+  unavailabilities Unavailability[]
+  appointments     Appointment[]
+  subscriptions    Subscription[]
+
+  @@index([specialtyId])
+}
+
+/// UML: Administrateur (extends Utilisateur). No extra attributes in the UML.
+model Administrator {
+  userId String @id @db.Uuid
+
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  verifiedDoctors Doctor[] @relation("DoctorVerification")
+}
+
+// ---------------------------------------------------------------------
+// REFERENCE DATA
+// ---------------------------------------------------------------------
+
+/// UML: Specialite (class). The UML enum "Specialite" is removed (duplicate).
+model Specialty {
+  id          String  @id @default(uuid()) @db.Uuid
+  name        String  @unique // UML: nom
+  description String?
+  isActive    Boolean @default(true) // retire a specialty without deleting it
+
+  doctors Doctor[]
+}
+
+/// NEW (requested in the brief): replaces Medecin.adresseCabinet + Medecin.ville
+model Cabinet {
+  id          String   @id @default(uuid()) @db.Uuid
+  name        String
+  address     String
+  city        String
+  phone       String?
+  description String?
+  latitude    Decimal? @db.Decimal(9, 6)
+  longitude   Decimal? @db.Decimal(9, 6)
+  doctorId    String   @unique @db.Uuid // UNIQUE => a doctor owns at most ONE cabinet
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @db.Timestamptz(3)
+
+  doctor Doctor @relation(fields: [doctorId], references: [userId], onDelete: Cascade, onUpdate: Cascade)
+
+  @@index([city])
+}
+
+// ---------------------------------------------------------------------
+// DOCTOR AVAILABILITY
+// ---------------------------------------------------------------------
+
+/// UML: PlanningHebdomadaire. One row = one working period.
+/// Several rows may exist for the same doctor + weekday (morning / afternoon).
+/// startTime / endTime are local wall-clock times (Africa/Algiers).
+model WeeklySchedule {
+  id        String   @id @default(uuid()) @db.Uuid
+  doctorId  String   @db.Uuid
+  dayOfWeek Weekday // UML: jour
+  startTime DateTime @db.Time(0) // UML: heureDebut
+  endTime   DateTime @db.Time(0) // UML: heureFin
+  isActive  Boolean  @default(true)
+
+  doctor Doctor @relation(fields: [doctorId], references: [userId], onDelete: Cascade, onUpdate: Cascade)
+
+  @@index([doctorId, dayOfWeek])
+}
+
+/// UML: Indisponibilite. Date -> timestamptz so a single interval OR a whole day can be blocked.
+/// Whole day = [00:00 local, 00:00 next day local).
+model Unavailability {
+  id        String   @id @default(uuid()) @db.Uuid
+  doctorId  String   @db.Uuid
+  startAt   DateTime @db.Timestamptz(3) // UML: dateDebut
+  endAt     DateTime @db.Timestamptz(3) // UML: dateFin
+  reason    String? // UML: motif
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+
+  doctor Doctor @relation(fields: [doctorId], references: [userId], onDelete: Cascade, onUpdate: Cascade)
+
+  @@index([doctorId, startAt, endAt])
+}
+
+// ---------------------------------------------------------------------
+// APPOINTMENTS, CONSULTATIONS, EVALUATIONS
+// ---------------------------------------------------------------------
+
+/// UML: RendezVous. date + heureDebut + heureFin -> startAt / endAt (timestamptz).
+model Appointment {
+  id                 String            @id @default(uuid()) @db.Uuid
+  patientId          String            @db.Uuid
+  doctorId           String            @db.Uuid
+  startAt            DateTime          @db.Timestamptz(3)
+  endAt              DateTime          @db.Timestamptz(3)
+  status             AppointmentStatus @default(PLANNED)
+  reason             String? // UML: motif
+  cancellationReason String? // UML: motifAnnulation
+  createdAt          DateTime          @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime          @updatedAt @db.Timestamptz(3)
+
+  patient      Patient       @relation(fields: [patientId], references: [userId], onDelete: Restrict, onUpdate: Cascade)
+  doctor       Doctor        @relation(fields: [doctorId], references: [userId], onDelete: Restrict, onUpdate: Cascade)
+  consultation Consultation?
+  evaluation   Evaluation?
+
+  @@index([doctorId, startAt])
+  @@index([patientId, startAt])
+  @@index([status])
+}
+
+/// UML: Consultation. 0..1 per appointment. Medical data: restrict access.
+model Consultation {
+  id            String    @id @default(uuid()) @db.Uuid
+  appointmentId String    @unique @db.Uuid // UNIQUE => at most one consultation per appointment
+  startedAt     DateTime  @db.Timestamptz(3) // UML: heureDebut
+  endedAt       DateTime? @db.Timestamptz(3) // UML: heureFin
+  report        String? // UML: compteRendu (sensitive)
+  createdAt     DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime  @updatedAt @db.Timestamptz(3)
+
+  appointment Appointment @relation(fields: [appointmentId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+}
+
+/// UML: Evaluation. 0..1 per appointment. Patient and doctor are reached via the appointment.
+model Evaluation {
+  id            String   @id @default(uuid()) @db.Uuid
+  appointmentId String   @unique @db.Uuid // UNIQUE => at most one evaluation per appointment
+  rating        Int      @db.SmallInt // UML: note, CHECK 1..5 in SQL
+  comment       String? // UML: commentaire
+  evaluatedAt   DateTime @default(now()) @db.Timestamptz(3) // UML: dateEvaluation
+
+  appointment Appointment @relation(fields: [appointmentId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+}
+
+// ---------------------------------------------------------------------
+// SUBSCRIPTIONS & PAYMENTS
+// ---------------------------------------------------------------------
+
+/// UML: PlanAbonnement. Current catalogue price (history lives in Subscription).
+model SubscriptionPlan {
+  id              String   @id @default(uuid()) @db.Uuid
+  name            String   @unique // UML: nom
+  price           Decimal  @db.Decimal(10, 2) // UML: prix (was float)
+  currency        String   @default("DZD") @db.Char(3)
+  durationMonths  Int // UML: dureeMois
+  maxAppointments Int? // UML: nbMaxRendezVous; NULL = unlimited (assumption)
+  isActive        Boolean  @default(true) // UML: actif
+  createdAt       DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime @updatedAt @db.Timestamptz(3)
+
+  subscriptions Subscription[]
+}
+
+/// UML: Abonnement. Stores a SNAPSHOT of the plan terms at subscription time.
+model Subscription {
+  id                  String             @id @default(uuid()) @db.Uuid
+  doctorId            String             @db.Uuid
+  planId              String             @db.Uuid
+  startDate           DateTime           @db.Date // UML: dateDebut
+  endDate             DateTime           @db.Date // UML: dateFin
+  status              SubscriptionStatus @default(PENDING)
+  priceAtSubscription Decimal            @db.Decimal(10, 2) // frozen price
+  currency            String             @default("DZD") @db.Char(3)
+  maxAppointments     Int? // frozen quota (NULL = unlimited)
+  createdAt           DateTime           @default(now()) @db.Timestamptz(3)
+  updatedAt           DateTime           @updatedAt @db.Timestamptz(3)
+
+  doctor   Doctor           @relation(fields: [doctorId], references: [userId], onDelete: Restrict, onUpdate: Cascade)
+  plan     SubscriptionPlan @relation(fields: [planId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  payments Payment[]
+
+  @@index([doctorId, status])
+  @@index([planId])
+  @@index([endDate])
+}
+
+/// UML: Paiement. Never stores card numbers; only the provider's reference.
+model Payment {
+  id                   String        @id @default(uuid()) @db.Uuid
+  subscriptionId       String        @db.Uuid
+  amount               Decimal       @db.Decimal(10, 2) // UML: montant (was float)
+  currency             String        @default("DZD") @db.Char(3)
+  method               PaymentMethod // UML: modePaiement
+  status               PaymentStatus @default(PENDING)
+  transactionReference String?       @unique // UML: reference (known once the provider answers)
+  paidAt               DateTime?     @db.Timestamptz(3) // UML: datePaiement (set when SUCCEEDED)
+  createdAt            DateTime      @default(now()) @db.Timestamptz(3)
+
+  subscription Subscription @relation(fields: [subscriptionId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@index([subscriptionId])
+  @@index([status])
 }
