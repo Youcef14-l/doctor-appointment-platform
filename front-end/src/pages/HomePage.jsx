@@ -1,6 +1,5 @@
-import { Link } from "react-router-dom";
-import { useNavigate } from "react-router-dom";
-import { useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
+import { useEffect, useState } from "react";
 import {
   Search,
   MapPin,
@@ -13,10 +12,8 @@ import {
   Sparkles,
   Activity,
   ShieldCheck,
-  Clock3,
   BadgeCheck,
   Quote,
-  ChevronDown,
   Plus,
   UsersRound,
 } from "lucide-react";
@@ -24,7 +21,37 @@ import { specialites, villes, reviews } from "../data/mock";
 import { fr } from "../data/fr";
 import { useDemo } from "../context/demo-context";
 import { DoctorCard } from "@/components/doctor/doctor-card";
+
 const icons = [HeartPulse, Stethoscope, Activity, Eye, Baby, Sparkles];
+
+// Stagger helper: <div className="reveal" style={delay(2)} />
+const delay = (i, step = 80) => ({ "--d": `${i * step}ms` });
+
+// Adds "is-visible" to every .reveal element when it enters the viewport
+function useReveal(deps = []) {
+  useEffect(() => {
+    const els = document.querySelectorAll(".reveal:not(.is-visible)");
+    if (!("IntersectionObserver" in window)) {
+      els.forEach((el) => el.classList.add("is-visible"));
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          if (entry.isIntersecting) {
+            entry.target.classList.add("is-visible");
+            observer.unobserve(entry.target);
+          }
+        });
+      },
+      { threshold: 0.12, rootMargin: "0px 0px -50px 0px" },
+    );
+    els.forEach((el) => observer.observe(el));
+    return () => observer.disconnect();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, deps);
+}
+
 export function SearchForm({ initial = {} }) {
   const navigate = useNavigate();
   const [specialite, setSpecialite] = useState(initial.specialite || "");
@@ -96,9 +123,10 @@ export function SearchForm({ initial = {} }) {
     </form>
   );
 }
+
 function Heading({ eyebrow, title, description, link, href }) {
   return (
-    <div className="section-heading">
+    <div className="section-heading reveal">
       <div>
         <span className="eyebrow">{eyebrow}</span>
         <h2>{title}</h2>
@@ -112,29 +140,38 @@ function Heading({ eyebrow, title, description, link, href }) {
     </div>
   );
 }
+
 // Edit the homepage sections and copy here.
 export function HomePage() {
   const { doctors } = useDemo();
+  useReveal([doctors]);
+
+  const activeDoctors = doctors
+    .filter((d) => d.statutCompte === "ACTIF")
+    .slice(0, 4);
+
   return (
     <main>
       <section className="hero">
         <div className="hero-image" />
         <div className="container hero-content">
           <div className="hero-copy">
-            <div className="hero-pill">
+            <div className="hero-pill fade-up" style={delay(0, 100)}>
               <span /> LA SANTÉ PLUS PROCHE DE VOUS
             </div>
-            <h1>
+            <h1 className="fade-up" style={delay(1, 100)}>
               Trouvez le bon médecin,
               <br />
               <span>prenez soin de vous.</span>
             </h1>
-            <p>{fr.heroDescription}</p>
-            <div className="hero-proof">
+            <p className="fade-up" style={delay(2, 100)}>
+              {fr.heroDescription}
+            </p>
+            <div className="hero-proof fade-up" style={delay(3, 100)}>
               <div className="mini-avatars">
-                <img src={doctors[0].photo} alt="" />
-                <img src={doctors[1].photo} alt="" />
-                <img src={doctors[2].photo} alt="" />
+                {doctors.slice(0, 3).map((d) => (
+                  <img src={d.photo} alt="" key={d.id} />
+                ))}
               </div>
               <span>
                 <b>Des médecins de confiance</b>
@@ -142,56 +179,41 @@ export function HomePage() {
               </span>
             </div>
           </div>
-          <div className="hero-search">
+          <div className="hero-search fade-up" style={delay(4, 100)}>
             <SearchForm />
-            <div className="popular">
-              <span>Recherches populaires :</span>
-              {["Généraliste", "Cardiologie", "Pédiatrie", "Dermatologie"].map(
-                (s) => (
-                  <Link
-                    to={`/search?specialite=${encodeURIComponent(s)}`}
-                    key={s}
-                  >
-                    {s}
-                  </Link>
-                ),
-              )}
-            </div>
           </div>
         </div>
       </section>
+
       <div className="trust-strip">
+        <div className="container popular reveal">
+          <span>Recherches populaires :</span>
+          {["Généraliste", "Cardiologie", "Pédiatrie", "Dermatologie"].map(
+            (s) => (
+              <Link to={`/search?specialite=${encodeURIComponent(s)}`} key={s}>
+                {s}
+              </Link>
+            ),
+          )}
+        </div>
         <div className="container trust-inner">
-          <div>
-            <ShieldCheck />
-            <span>
-              <b>Praticiens vérifiés</b>
-              <small>Pour votre tranquillité</small>
-            </span>
-          </div>
-          <div>
-            <CalendarDays />
-            <span>
-              <b>Rendez-vous en ligne</b>
-              <small>Simple et rapide, 24h/24</small>
-            </span>
-          </div>
-          <div>
-            <HeartPulse />
-            <span>
-              <b>100% gratuit pour les patients</b>
-              <small>Votre santé avant tout</small>
-            </span>
-          </div>
-          <div>
-            <MapPin />
-            <span>
-              <b>Partout en Algérie</b>
-              <small>Au plus près de chez vous</small>
-            </span>
-          </div>
+          {[
+            [ShieldCheck, "Praticiens vérifiés", "Pour votre tranquillité"],
+            [CalendarDays, "Rendez-vous en ligne", "Simple et rapide, 24h/24"],
+            [HeartPulse, "100% gratuit pour les patients", "Votre santé avant tout"],
+            [MapPin, "Partout en Algérie", "Au plus près de chez vous"],
+          ].map(([Icon, title, sub], i) => (
+            <div className="reveal" style={delay(i)} key={title}>
+              <Icon />
+              <span>
+                <b>{title}</b>
+                <small>{sub}</small>
+              </span>
+            </div>
+          ))}
         </div>
       </div>
+
       <section className="section container">
         <Heading
           eyebrow="PRENEZ SOIN DE VOUS"
@@ -202,11 +224,12 @@ export function HomePage() {
         />
         <div className="specialty-grid">
           {specialites.map((s, i) => {
-            const Icon = icons[i];
+            const Icon = icons[i % icons.length];
             return (
               <Link
                 to={`/search?specialite=${encodeURIComponent(s)}`}
-                className="specialty-card"
+                className="specialty-card reveal"
+                style={delay(i % 3, 90)}
                 key={s}
               >
                 <span className="specialty-icon">
@@ -222,6 +245,7 @@ export function HomePage() {
           })}
         </div>
       </section>
+
       <section className="section section-tinted">
         <div className="container">
           <Heading
@@ -232,12 +256,11 @@ export function HomePage() {
             href="/search"
           />
           <div className="doctor-grid">
-            {doctors
-              .filter((d) => d.statutCompte === "ACTIF")
-              .slice(0, 4)
-              .map((d) => (
-                <DoctorCard doctor={d} key={d.id} />
-              ))}
+            {activeDoctors.map((d, i) => (
+              <div className="reveal" style={delay(i, 90)} key={d.id}>
+                <DoctorCard doctor={d} />
+              </div>
+            ))}
           </div>
           <div className="center mobile-only">
             <Link className="button button-outline" to="/search">
@@ -246,6 +269,7 @@ export function HomePage() {
           </div>
         </div>
       </section>
+
       <section className="section container">
         <Heading
           eyebrow="SIMPLE COMME BONJOUR"
@@ -253,38 +277,34 @@ export function HomePage() {
           description="Moins de temps à chercher, plus de temps pour vous."
         />
         <div className="steps">
-          <div>
-            <span>
-              <Search />
-            </span>
-            <h3>Trouvez votre médecin</h3>
-            <p>
-              Recherchez par spécialité, nom ou ville et découvrez les
-              praticiens près de chez vous.
-            </p>
-          </div>
-          <div>
-            <span>
-              <CalendarDays />
-            </span>
-            <h3>Choisissez un créneau</h3>
-            <p>
-              Consultez les disponibilités et choisissez le moment qui vous
-              convient.
-            </p>
-          </div>
-          <div>
-            <span>
-              <BadgeCheck />
-            </span>
-            <h3>Confirmez votre rendez-vous</h3>
-            <p>
-              Réservez en quelques clics et retrouvez toutes les informations
-              dans votre espace.
-            </p>
-          </div>
+          {[
+            [
+              Search,
+              "Trouvez votre médecin",
+              "Recherchez par spécialité, nom ou ville et découvrez les praticiens près de chez vous.",
+            ],
+            [
+              CalendarDays,
+              "Choisissez un créneau",
+              "Consultez les disponibilités et choisissez le moment qui vous convient.",
+            ],
+            [
+              BadgeCheck,
+              "Confirmez votre rendez-vous",
+              "Réservez en quelques clics et retrouvez toutes les informations dans votre espace.",
+            ],
+          ].map(([Icon, title, text], i) => (
+            <div className="reveal" style={delay(i, 120)} key={title}>
+              <span>
+                <Icon />
+              </span>
+              <h3>{title}</h3>
+              <p>{text}</p>
+            </div>
+          ))}
         </div>
       </section>
+
       <section className="section section-tinted">
         <div className="container">
           <Heading
@@ -293,8 +313,12 @@ export function HomePage() {
             description="Parce que la confiance est au cœur de chaque consultation."
           />
           <div className="review-grid">
-            {reviews.map((r) => (
-              <div className="review-card" key={r.id}>
+            {reviews.map((r, i) => (
+              <div
+                className="review-card reveal"
+                style={delay(i, 100)}
+                key={r.id}
+              >
                 <div className="review-top">
                   <span className="review-stars">★★★★★</span>
                   <Quote size={25} />
@@ -312,8 +336,9 @@ export function HomePage() {
           </div>
         </div>
       </section>
+
       <section className="section container">
-        <div className="doctor-banner">
+        <div className="doctor-banner reveal reveal-scale">
           <div>
             <span className="eyebrow">VOUS ÊTES PROFESSIONNEL DE SANTÉ ?</span>
             <h2>
@@ -344,6 +369,7 @@ export function HomePage() {
           </div>
         </div>
       </section>
+
       <section className="section container cities-section">
         <Heading
           eyebrow="PROCHE DE VOUS"
@@ -351,8 +377,13 @@ export function HomePage() {
           description="Des professionnels de santé partout en Algérie."
         />
         <div className="city-list">
-          {villes.slice(0, 6).map((v) => (
-            <Link key={v} to={`/search?ville=${v}`}>
+          {villes.slice(0, 6).map((v, i) => (
+            <Link
+              key={v}
+              to={`/search?ville=${encodeURIComponent(v)}`}
+              className="reveal"
+              style={delay(i, 60)}
+            >
               <MapPin size={18} />
               {v}
               <ArrowRight size={16} />
@@ -360,9 +391,10 @@ export function HomePage() {
           ))}
         </div>
       </section>
+
       <section className="section faq-section">
         <div className="container faq-layout">
-          <div>
+          <div className="reveal">
             <span className="eyebrow">ON VOUS RÉPOND</span>
             <h2>
               Des questions ?<br />
@@ -390,8 +422,8 @@ export function HomePage() {
                 "Puis-je modifier ou annuler mon rendez-vous ?",
                 "Oui, depuis la rubrique Mes rendez-vous de votre espace patient.",
               ],
-            ].map(([q, a]) => (
-              <details key={q}>
+            ].map(([q, a], i) => (
+              <details className="reveal" style={delay(i, 100)} key={q}>
                 <summary>
                   {q}
                   <Plus size={18} />
