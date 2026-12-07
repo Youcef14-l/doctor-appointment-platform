@@ -17,17 +17,16 @@ import {
   Plus,
   UsersRound,
 } from "lucide-react";
-import { specialites, villes, reviews } from "../data/mock";
 import { fr } from "../data/fr";
-import { useDemo } from "../context/demo-context";
+import { useApp } from "../context/app-context";
 import { DoctorCard } from "@/components/doctor/doctor-card";
+import { doctorsApi } from "../services/doctorsApi";
+import { appointmentsApi } from "../services/appointmentsApi";
+import { mapDoctorToUi } from "../utils/mappers";
 
 const icons = [HeartPulse, Stethoscope, Activity, Eye, Baby, Sparkles];
-
-// Stagger helper: <div className="reveal" style={delay(2)} />
 const delay = (i, step = 80) => ({ "--d": `${i * step}ms` });
 
-// Adds "is-visible" to every .reveal element when it enters the viewport
 function useReveal(deps = []) {
   useEffect(() => {
     const els = document.querySelectorAll(".reveal:not(.is-visible)");
@@ -54,9 +53,11 @@ function useReveal(deps = []) {
 
 export function SearchForm({ initial = {} }) {
   const navigate = useNavigate();
+  const { specialties, cities } = useApp();
   const [specialite, setSpecialite] = useState(initial.specialite || "");
   const [ville, setVille] = useState(initial.ville || "");
   const [date, setDate] = useState(initial.date || "");
+
   return (
     <form
       className="search-box"
@@ -111,12 +112,12 @@ export function SearchForm({ initial = {} }) {
         <Search size={19} /> Rechercher
       </button>
       <datalist id="specialites">
-        {specialites.map((s) => (
-          <option key={s} value={s} />
+        {specialties.map((s) => (
+          <option key={s.id} value={s.name} />
         ))}
       </datalist>
       <datalist id="villes">
-        {villes.map((v) => (
+        {cities.map((v) => (
           <option key={v} value={v} />
         ))}
       </datalist>
@@ -141,14 +142,38 @@ function Heading({ eyebrow, title, description, link, href }) {
   );
 }
 
-// Edit the homepage sections and copy here.
 export function HomePage() {
-  const { doctors } = useDemo();
-  useReveal([doctors]);
+  const { specialties, cities } = useApp();
+  const [doctors, setDoctors] = useState([]);
+  const [highlights, setHighlights] = useState([]);
+  const [loading, setLoading] = useState(true);
 
-  const activeDoctors = doctors
-    .filter((d) => d.statutCompte === "ACTIF")
-    .slice(0, 4);
+  useEffect(() => {
+    let active = true;
+    async function load() {
+      try {
+        const [docRes, revRes] = await Promise.all([
+          doctorsApi.search({ limit: 4, sort: "rating" }),
+          appointmentsApi.getEvaluationHighlights(),
+        ]);
+        if (!active) return;
+        setDoctors((docRes.data || []).map(mapDoctorToUi));
+        setHighlights(revRes.data || []);
+      } catch {
+        // Keep empty gracefully if API offline
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
+    load();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useReveal([doctors, specialties, highlights]);
+
+  const specialtyNames = specialties.map((s) => s.name);
 
   return (
     <main>
@@ -188,13 +213,14 @@ export function HomePage() {
       <div className="trust-strip">
         <div className="container popular reveal">
           <span>Recherches populaires :</span>
-          {["Généraliste", "Cardiologie", "Pédiatrie", "Dermatologie"].map(
-            (s) => (
-              <Link to={`/search?specialite=${encodeURIComponent(s)}`} key={s}>
-                {s}
-              </Link>
-            ),
-          )}
+          {(specialtyNames.length
+            ? specialtyNames.slice(0, 4)
+            : ["Généraliste", "Cardiologie", "Pédiatrie", "Dermatologie"]
+          ).map((s) => (
+            <Link to={`/search?specialite=${encodeURIComponent(s)}`} key={s}>
+              {s}
+            </Link>
+          ))}
         </div>
         <div className="container trust-inner">
           {[
@@ -223,20 +249,20 @@ export function HomePage() {
           href="/search"
         />
         <div className="specialty-grid">
-          {specialites.map((s, i) => {
+          {specialties.map((s, i) => {
             const Icon = icons[i % icons.length];
             return (
               <Link
-                to={`/search?specialite=${encodeURIComponent(s)}`}
+                to={`/search?specialite=${encodeURIComponent(s.name)}`}
                 className="specialty-card reveal"
                 style={delay(i % 3, 90)}
-                key={s}
+                key={s.id}
               >
                 <span className="specialty-icon">
                   <Icon size={25} />
                 </span>
                 <span>
-                  <b>{s}</b>
+                  <b>{s.name}</b>
                   <small>Voir les praticiens</small>
                 </span>
                 <ArrowRight className="specialty-arrow" size={18} />
@@ -255,13 +281,17 @@ export function HomePage() {
             link="Voir tous les médecins"
             href="/search"
           />
-          <div className="doctor-grid">
-            {activeDoctors.map((d, i) => (
-              <div className="reveal" style={delay(i, 90)} key={d.id}>
-                <DoctorCard doctor={d} />
-              </div>
-            ))}
-          </div>
+          {loading ? (
+            <p className="muted">Chargement des praticiens...</p>
+          ) : (
+            <div className="doctor-grid">
+              {doctors.map((d, i) => (
+                <div className="reveal" style={delay(i, 90)} key={d.id}>
+                  <DoctorCard doctor={d} />
+                </div>
+              ))}
+            </div>
+          )}
           <div className="center mobile-only">
             <Link className="button button-outline" to="/search">
               Voir tous les médecins <ArrowRight size={16} />
@@ -305,37 +335,39 @@ export function HomePage() {
         </div>
       </section>
 
-      <section className="section section-tinted">
-        <div className="container">
-          <Heading
-            eyebrow="ILS NOUS FONT CONFIANCE"
-            title="Vos expériences comptent"
-            description="Parce que la confiance est au cœur de chaque consultation."
-          />
-          <div className="review-grid">
-            {reviews.map((r, i) => (
-              <div
-                className="review-card reveal"
-                style={delay(i, 100)}
-                key={r.id}
-              >
-                <div className="review-top">
-                  <span className="review-stars">★★★★★</span>
-                  <Quote size={25} />
-                </div>
-                <p>« {r.commentaire} »</p>
-                <div className="review-author">
-                  <span>{r.nom[0]}</span>
-                  <div>
-                    <b>{r.nom}</b>
-                    <small>Patient vérifié</small>
+      {highlights.length > 0 && (
+        <section className="section section-tinted">
+          <div className="container">
+            <Heading
+              eyebrow="ILS NOUS FONT CONFIANCE"
+              title="Vos expériences comptent"
+              description="Parce que la confiance est au cœur de chaque consultation."
+            />
+            <div className="review-grid">
+              {highlights.slice(0, 3).map((r, i) => (
+                <div
+                  className="review-card reveal"
+                  style={delay(i, 100)}
+                  key={r.id}
+                >
+                  <div className="review-top">
+                    <span className="review-stars">{"★".repeat(r.rating)}</span>
+                    <Quote size={25} />
+                  </div>
+                  <p>« {r.comment} »</p>
+                  <div className="review-author">
+                    <span>{r.authorName?.[0] || "P"}</span>
+                    <div>
+                      <b>{r.authorName}</b>
+                      <small>Patient vérifié</small>
+                    </div>
                   </div>
                 </div>
-              </div>
-            ))}
+              ))}
+            </div>
           </div>
-        </div>
-      </section>
+        </section>
+      )}
 
       <section className="section container">
         <div className="doctor-banner reveal reveal-scale">
@@ -347,7 +379,7 @@ export function HomePage() {
               d’être trouvée.
             </h2>
             <p>
-              Rejoignez RDVMed et simplifiez la gestion de vos rendez-vous tout
+              Rejoignez MaSanté et simplifiez la gestion de vos rendez-vous tout
               en restant proche de vos patients.
             </p>
             <Link to="/register/medecin" className="button button-light">
@@ -377,7 +409,7 @@ export function HomePage() {
           description="Des professionnels de santé partout en Algérie."
         />
         <div className="city-list">
-          {villes.slice(0, 6).map((v, i) => (
+          {cities.slice(0, 6).map((v, i) => (
             <Link
               key={v}
               to={`/search?ville=${encodeURIComponent(v)}`}
@@ -411,7 +443,7 @@ export function HomePage() {
           <div>
             {[
               [
-                "Comment prendre rendez-vous sur RDVMed ?",
+                "Comment prendre rendez-vous sur MaSanté ?",
                 "Recherchez un médecin, choisissez un créneau disponible et confirmez votre rendez-vous.",
               ],
               [

@@ -1,104 +1,219 @@
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { ArrowLeft, ArrowRight } from "lucide-react";
-import { useDemo } from "../context/demo-context";
+import { useApp } from "../context/app-context";
 
-// Edit the auth page content and behavior here.
+function destinationForRole(role) {
+  if (role === "DOCTOR") return "/medecin-espace";
+  if (role === "ADMIN") return "/admin";
+  return "/compte";
+}
+
 export function AuthPage({ kind, role: chosenRole }) {
   const navigate = useNavigate();
-  const { setRole, notify } = useDemo();
+  const [searchParams] = useSearchParams();
+  const redirectTo = searchParams.get("redirect");
+  const {
+    login,
+    registerPatient,
+    registerDoctor,
+    specialties,
+    notify,
+  } = useApp();
+
   const {
     register,
     handleSubmit,
+    setValue,
     formState: { errors },
   } = useForm();
   const [show, setShow] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [serverError, setServerError] = useState("");
+
   const role = chosenRole || "patient";
-  const destination =
-    role === "medecin"
-      ? "/medecin-espace"
-      : role === "admin"
-        ? "/admin"
-        : "/compte";
-  const login = kind === "login";
+  const isLogin = kind === "login";
+
+  const onLoginSubmit = async (values) => {
+    if (submitting) return;
+    setSubmitting(true);
+    setServerError("");
+    try {
+      const loggedUser = await login({
+        email: values.email,
+        password: values.password,
+      });
+      notify(`Bienvenue, ${loggedUser.firstName}`);
+      navigate(redirectTo || destinationForRole(loggedUser.role));
+    } catch (err) {
+      setServerError(err.message || "Identifiants invalides.");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const onRegisterSubmit = async (values) => {
+    if (submitting) return;
+    setSubmitting(true);
+    setServerError("");
+    try {
+      let createdUser;
+      if (role === "medecin") {
+        createdUser = await registerDoctor({
+          firstName: values.prenom,
+          lastName: values.nom,
+          email: values.email,
+          phone: values.telephone,
+          password: values.password,
+          specialtyId: values.specialtyId,
+          licenseNumber: values.licence,
+          consultationFee: Number(values.tarif || 2000),
+          cabinet: values.ville
+            ? {
+                name: values.cabinetNom || `Cabinet Dr ${values.nom}`,
+                address: values.adresseCabinet || "Adresse à compléter",
+                city: values.ville,
+              }
+            : undefined,
+        });
+        notify("Compte médecin créé. En attente de validation par un administrateur.");
+      } else {
+        createdUser = await registerPatient({
+          firstName: values.prenom,
+          lastName: values.nom,
+          email: values.email,
+          phone: values.telephone,
+          password: values.password,
+        });
+        notify("Votre compte patient est prêt !");
+      }
+      navigate(redirectTo || destinationForRole(createdUser.role));
+    } catch (err) {
+      setServerError(err.message || "Impossible de créer le compte.");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const fillDemo = (email, password) => {
+    setValue("email", email);
+    setValue("password", password);
+  };
+
   return (
     <main className="auth-bg">
       <div className="auth-card">
         <Link className="back-link" to="/">
           <ArrowLeft size={16} /> Retour à l’accueil
         </Link>
-        <span className="eyebrow">BIENVENUE SUR RDVMED</span>
+        <span className="eyebrow">BIENVENUE SUR MASANTÉ</span>
         <h1>
-          {login
+          {isLogin
             ? "Accédez à votre espace"
             : role === "medecin"
-              ? "Rejoignez RDVMed"
+              ? "Rejoignez MaSanté"
               : "Créez votre compte patient"}
         </h1>
         <p>
-          {login
-            ? "Choisissez un espace pour explorer la démonstration."
+          {isLogin
+            ? "Connectez-vous avec votre adresse e-mail et votre mot de passe."
             : "Rejoignez notre communauté et simplifiez votre parcours de santé."}
         </p>
-        <div className="notice">
-          Démonstration uniquement : aucune authentification ni protection des
-          données n’est active.
-        </div>
-        {login ? (
-          <div className="demo-roles">
-            {[
-              ["patient", "Espace patient", "Gérez vos rendez-vous"],
-              ["medecin", "Espace médecin", "Organisez votre activité"],
-              ["admin", "Espace administrateur", "Découvrez la plateforme"],
-            ].map(([r, title, desc]) => (
+
+        {serverError && <div className="notice">{serverError}</div>}
+
+        {isLogin ? (
+          <>
+            <form onSubmit={handleSubmit(onLoginSubmit)} className="form-stack">
+              <label className="field">
+                Adresse e-mail
+                <input
+                  type="email"
+                  {...register("email", { required: true })}
+                  placeholder="vous@exemple.dz"
+                />
+                {errors.email && <small>Ce champ est requis.</small>}
+              </label>
+              <label className="field">
+                Mot de passe
+                <input
+                  type={show ? "text" : "password"}
+                  {...register("password", { required: true })}
+                  placeholder="Votre mot de passe"
+                />
+                {errors.password && <small>Ce champ est requis.</small>}
+              </label>
+              <label className="check-line">
+                <input
+                  type="checkbox"
+                  checked={show}
+                  onChange={(e) => setShow(e.target.checked)}
+                />{" "}
+                Afficher le mot de passe
+              </label>
               <button
-                key={r}
-                onClick={() => {
-                  setRole(r);
-                  notify("Espace de démonstration activé");
-                  navigate(
-                    r === "patient"
-                      ? "/compte"
-                      : r === "medecin"
-                        ? "/medecin-espace"
-                        : "/admin",
-                  );
-                }}
+                disabled={submitting}
+                className="button button-primary full"
+                type="submit"
               >
-                <span>
-                  <b>{title}</b>
-                  <small>{desc}</small>
-                </span>
-                <ArrowRight size={17} />
+                {submitting ? "Connexion..." : "Se connecter"}
               </button>
-            ))}
-          </div>
+            </form>
+
+            <div className="demo-roles" style={{ marginTop: 18 }}>
+              {[
+                [
+                  "sarah.bensalem@masante.dz",
+                  "Password123!",
+                  "Compte Patient (Sarah Bensalem)",
+                  "Pré-remplir les identifiants patient",
+                ],
+                [
+                  "amel.benali@masante.dz",
+                  "Password123!",
+                  "Compte Médecin (Dr Amel Benali)",
+                  "Pré-remplir les identifiants médecin",
+                ],
+                [
+                  "admin@masante.dz",
+                  "Admin123!",
+                  "Compte Administrateur",
+                  "Pré-remplir les identifiants admin",
+                ],
+              ].map(([email, pwd, title, desc]) => (
+                <button
+                  type="button"
+                  key={email}
+                  onClick={() => fillDemo(email, pwd)}
+                >
+                  <span>
+                    <b>{title}</b>
+                    <small>{desc}</small>
+                  </span>
+                  <ArrowRight size={17} />
+                </button>
+              ))}
+            </div>
+          </>
         ) : (
-          <form
-            onSubmit={handleSubmit(() => {
-              setRole(role);
-              notify("Espace de démonstration activé");
-              navigate(destination);
-            })}
-            className="form-stack"
-          >
+          <form onSubmit={handleSubmit(onRegisterSubmit)} className="form-stack">
             <div className="form-two">
               <label className="field">
                 Prénom
                 <input
-                  {...register("prenom", { required: true })}
+                  {...register("prenom", { required: true, minLength: 2 })}
                   placeholder="Votre prénom"
                 />
-                {errors.prenom && <small>Ce champ est requis.</small>}
+                {errors.prenom && <small>2 caractères minimum.</small>}
               </label>
               <label className="field">
                 Nom
                 <input
-                  {...register("nom", { required: true })}
+                  {...register("nom", { required: true, minLength: 2 })}
                   placeholder="Votre nom"
                 />
-                {errors.nom && <small>Ce champ est requis.</small>}
+                {errors.nom && <small>2 caractères minimum.</small>}
               </label>
             </div>
             <label className="field">
@@ -114,26 +229,60 @@ export function AuthPage({ kind, role: chosenRole }) {
               Téléphone
               <input
                 type="tel"
-                {...register("telephone", { required: true })}
+                {...register("telephone", { required: true, minLength: 8 })}
                 placeholder="0550 00 00 00"
               />
+              {errors.telephone && <small>Numéro valide requis.</small>}
             </label>
             {role === "medecin" && (
               <>
                 <label className="field">
                   Spécialité
-                  <input
-                    {...register("specialite", { required: true })}
-                    placeholder="Votre spécialité"
-                  />
+                  <select {...register("specialtyId", { required: true })}>
+                    <option value="">Choisir une spécialité</option>
+                    {specialties.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name}
+                      </option>
+                    ))}
+                  </select>
+                  {errors.specialtyId && <small>Choisissez une spécialité.</small>}
                 </label>
-                <label className="field">
-                  Numéro de licence
-                  <input
-                    {...register("licence", { required: true })}
-                    placeholder="Votre numéro de licence"
-                  />
-                </label>
+                <div className="form-two">
+                  <label className="field">
+                    Numéro de licence
+                    <input
+                      {...register("licence", { required: true, minLength: 3 })}
+                      placeholder="ALG-14001"
+                    />
+                    {errors.licence && <small>Ce champ est requis.</small>}
+                  </label>
+                  <label className="field">
+                    Tarif (DA)
+                    <input
+                      type="number"
+                      min="0"
+                      defaultValue="2000"
+                      {...register("tarif")}
+                    />
+                  </label>
+                </div>
+                <div className="form-two">
+                  <label className="field">
+                    Ville du cabinet
+                    <input
+                      {...register("ville")}
+                      placeholder="Ex. Alger"
+                    />
+                  </label>
+                  <label className="field">
+                    Adresse du cabinet
+                    <input
+                      {...register("adresseCabinet")}
+                      placeholder="Rue, quartier"
+                    />
+                  </label>
+                </div>
               </>
             )}
             <label className="field">
@@ -150,6 +299,7 @@ export function AuthPage({ kind, role: chosenRole }) {
             <label className="check-line">
               <input
                 type="checkbox"
+                checked={show}
                 onChange={(e) => setShow(e.target.checked)}
               />{" "}
               Afficher le mot de passe
@@ -162,18 +312,23 @@ export function AuthPage({ kind, role: chosenRole }) {
               J’accepte les conditions d’utilisation
             </label>
             {errors.terms && <small>Veuillez accepter les conditions.</small>}
-            <button className="button button-primary full">
-              Créer mon compte de démonstration
+            <button
+              disabled={submitting}
+              className="button button-primary full"
+              type="submit"
+            >
+              {submitting ? "Création en cours..." : "Créer mon compte"}
             </button>
           </form>
         )}
+
         <p className="auth-bottom">
-          {login ? "Nouveau sur RDVMed ?" : "Vous avez déjà un compte ?"}{" "}
-          <Link to={login ? "/register" : "/login"}>
-            {login ? "Créer un compte" : "Se connecter"}
+          {isLogin ? "Nouveau sur MaSanté ?" : "Vous avez déjà un compte ?"}{" "}
+          <Link to={isLogin ? "/register" : "/login"}>
+            {isLogin ? "Créer un compte" : "Se connecter"}
           </Link>
         </p>
-        {!login && (
+        {!isLogin && (
           <p className="auth-bottom">
             <Link to={role === "patient" ? "/register/medecin" : "/register"}>
               {role === "patient"

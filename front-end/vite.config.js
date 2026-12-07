@@ -10,5 +10,11 @@ export default defineConfig({
     port: 3000,
     strictPort: true,
     allowedHosts: ["rdvmed-plateforme-de-r-35e991f9f3f11557.v0.build"],
+    proxy: {
+      "/api": {
+        target: "http://localhost:5000",
+        changeOrigin: true,
+      },
+    },
   },
 });

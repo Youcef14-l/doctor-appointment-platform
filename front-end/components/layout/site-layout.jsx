@@ -1,4 +1,4 @@
-import { Link, NavLink, useLocation } from "react-router-dom";
+import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import { useEffect, useRef, useState } from "react";
 import {
   Menu,
@@ -9,9 +9,8 @@ import {
   UserRound,
   LogOut,
 } from "lucide-react";
-import { useDemo } from "@/src/context/demo-context";
+import { useApp } from "@/src/context/app-context";
 
-// Change the labels here to rename the navbar items
 const NAV_ITEMS = [
   { to: "/search", label: "Trouver un médecin" },
   { to: "/register/medecin", label: "Je suis médecin" },
@@ -40,20 +39,19 @@ export function Logo() {
 }
 
 export function Header() {
-  const { role, setRole } = useDemo();
+  const { uiRole, user, logout } = useApp();
   const [menu, setMenu] = useState(false);
   const [userOpen, setUserOpen] = useState(false);
   const userRef = useRef(null);
   const { pathname } = useLocation();
-  const space = role ? SPACES[role] : null;
+  const navigate = useNavigate();
+  const space = uiRole ? SPACES[uiRole] : null;
 
-  // Close menus on navigation
   useEffect(() => {
     setMenu(false);
     setUserOpen(false);
   }, [pathname]);
 
-  // Close user dropdown on outside click, close everything on Escape
   useEffect(() => {
     const onClick = (e) => {
       if (userRef.current && !userRef.current.contains(e.target)) {
@@ -73,6 +71,12 @@ export function Header() {
       document.removeEventListener("keydown", onKey);
     };
   }, []);
+
+  const handleLogout = async () => {
+    setUserOpen(false);
+    await logout();
+    navigate("/");
+  };
 
   return (
     <header className="site-header">
@@ -94,7 +98,7 @@ export function Header() {
             </NavLink>
           ))}
 
-          {!role && (
+          {!uiRole && (
             <div className="nav-mobile-actions">
               <Link className="button button-outline" to="/login">
                 Connexion
@@ -120,7 +124,7 @@ export function Header() {
                   <UserRound size={16} />
                 </span>
                 <span className="user-trigger-text">
-                  Mon espace
+                  {user?.firstName ? `${user.firstName} ${user.lastName}` : "Mon espace"}
                   <small>{space.label}</small>
                 </span>
                 <ChevronDown
@@ -140,10 +144,7 @@ export function Header() {
                     type="button"
                     role="menuitem"
                     className="logout"
-                    onClick={() => {
-                      setRole(null);
-                      setUserOpen(false);
-                    }}
+                    onClick={handleLogout}
                   >
                     <LogOut size={16} /> Déconnexion
                   </button>
@@ -200,7 +201,7 @@ export function Footer() {
           </div>
           <div>
             <strong>Pour les médecins</strong>
-            <Link to="/register/medecin">Rejoindre RDVMed</Link>
+            <Link to="/register/medecin">Rejoindre MaSanté</Link>
             <Link to="/tarifs">Nos tarifs</Link>
             <Link to="/login">Espace médecin</Link>
           </div>
@@ -212,7 +213,7 @@ export function Footer() {
           </div>
         </div>
         <div className="footer-bottom">
-          <span>© 2026 RDVMed. Tous droits réservés.</span>
+          <span>© 2026 MaSanté. Tous droits réservés.</span>
           <div>
             <Link to="/conditions">Conditions d’utilisation</Link>
             <Link to="/confidentialite">Confidentialité</Link>

@@ -1,5 +1,5 @@
 import { Link, useSearchParams } from "react-router-dom";
-import { useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import {
   MapPin,
   Search,
@@ -7,76 +7,102 @@ import {
   SlidersHorizontal,
   X,
 } from "lucide-react";
-import { useDemo } from "../context/demo-context";
+import { useApp } from "../context/app-context";
 import { DoctorCard } from "@/components/doctor/doctor-card";
-import { villes } from "../data/mock";
+import { doctorsApi } from "../services/doctorsApi";
+import { mapDoctorToUi } from "../utils/mappers";
 
-// Returns the list item that matches the value (case-insensitive), or ""
 const findIn = (list, value) =>
   list.find((x) => x.toLowerCase() === value.toLowerCase()) || "";
 
-// Edit the search page content and behavior here.
 export function SearchPage() {
   const [params] = useSearchParams();
-  const { doctors, specialites } = useDemo();
+  const { specialties, cities } = useApp();
+  const specialtyNames = specialties.map((s) => s.name);
 
-  // A value coming from the home page goes into the select if it matches an
-  // option, otherwise into the free-text search (doctor name, etc.)
   const initialSpec = params.get("specialite") || "";
   const initialCity = params.get("ville") || "";
-  const specMatch = findIn(specialites, initialSpec);
-  const cityMatch = findIn(villes, initialCity);
 
-  const [query, setQuery] = useState(specMatch ? "" : initialSpec);
-  const [specialty, setSpecialty] = useState(specMatch);
-  const [cityText, setCityText] = useState(cityMatch ? "" : initialCity);
-  const [city, setCity] = useState(cityMatch);
-  const [sort, setSort] = useState("note");
-  const [sex, setSex] = useState("");
+  const [query, setQuery] = useState(initialSpec);
+  const [specialty, setSpecialty] = useState("");
+  const [cityText, setCityText] = useState(initialCity);
+  const [city, setCity] = useState("");
+  const [sort, setSort] = useState("rating");
+  const [minRating, setMinRating] = useState("");
   const [price, setPrice] = useState("");
-  const [language, setLanguage] = useState("");
   const [date, setDate] = useState(params.get("date") || "");
+  const [page, setPage] = useState(1);
   const [filtersOpen, setFiltersOpen] = useState(false);
 
-  const list = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    const ct = cityText.trim().toLowerCase();
-    return doctors
-      .filter(
-        (d) =>
-          d.statutCompte === "ACTIF" &&
-          (!q ||
-            `${d.specialite} ${d.prenom} ${d.nom}`.toLowerCase().includes(q)) &&
-          (!specialty ||
-            d.specialite.toLowerCase().includes(specialty.toLowerCase())) &&
-          (!ct || d.ville.toLowerCase().includes(ct)) &&
-          (!city || d.ville.toLowerCase().includes(city.toLowerCase())) &&
-          (!sex || d.sexe === sex) &&
-          (!price || d.tarifConsultation <= Number(price)) &&
-          (!language || d.langues.includes(language)),
-      )
-      .sort((a, b) =>
-        sort === "prix"
-          ? a.tarifConsultation - b.tarifConsultation
-          : sort === "nom"
-            ? a.nom.localeCompare(b.nom)
-            : b.note - a.note,
-      );
-  }, [doctors, query, specialty, cityText, city, sort, sex, price, language]);
+  const [list, setList] = useState([]);
+  const [meta, setMeta] = useState({ total: 0, page: 1, totalPages: 1 });
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
 
-  // Active filters shown as removable chips
+  // Sync select if initial URL parameter matches a catalog entry once loaded
+  useEffect(() => {
+    if (initialSpec && specialtyNames.length) {
+      const m = findIn(specialtyNames, initialSpec);
+      if (m) {
+        setSpecialty(m);
+        setQuery("");
+      }
+    }
+    if (initialCity && cities.length) {
+      const m = findIn(cities, initialCity);
+      if (m) {
+        setCity(m);
+        setCityText("");
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [specialties.length, cities.length]);
+
+  useEffect(() => {
+    let active = true;
+    const timer = setTimeout(async () => {
+      setLoading(true);
+      setError("");
+      try {
+        const res = await doctorsApi.search({
+          q: query.trim() || undefined,
+          specialty: specialty || undefined,
+          city: (city || cityText).trim() || undefined,
+          date: date || undefined,
+          maxFee: price || undefined,
+          minRating: minRating || undefined,
+          sort,
+          page,
+          limit: 9,
+        });
+        if (!active) return;
+        setList((res.data || []).map(mapDoctorToUi));
+        setMeta(res.meta || { total: (res.data || []).length, page: 1, totalPages: 1 });
+      } catch (err) {
+        if (!active) return;
+        setError(err.message || "Erreur lors de la recherche.");
+      } finally {
+        if (active) setLoading(false);
+      }
+    }, 180);
+
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [query, specialty, cityText, city, date, price, minRating, sort, page]);
+
   const active = [
-    query && { label: `« ${query} »`, clear: () => setQuery("") },
-    specialty && { label: specialty, clear: () => setSpecialty("") },
-    cityText && { label: cityText, clear: () => setCityText("") },
-    city && { label: city, clear: () => setCity("") },
-    sex && { label: sex, clear: () => setSex("") },
-    language && { label: language, clear: () => setLanguage("") },
+    query && { label: `« ${query} »`, clear: () => { setQuery(""); setPage(1); } },
+    specialty && { label: specialty, clear: () => { setSpecialty(""); setPage(1); } },
+    cityText && { label: cityText, clear: () => { setCityText(""); setPage(1); } },
+    city && { label: city, clear: () => { setCity(""); setPage(1); } },
+    minRating && { label: `Note ≥ ${minRating}`, clear: () => { setMinRating(""); setPage(1); } },
     price && {
       label: `≤ ${Number(price).toLocaleString("fr-FR")} DA`,
-      clear: () => setPrice(""),
+      clear: () => { setPrice(""); setPage(1); },
     },
-    date && { label: date, clear: () => setDate("") },
+    date && { label: date, clear: () => { setDate(""); setPage(1); } },
   ].filter(Boolean);
 
   const resetAll = () => {
@@ -84,10 +110,10 @@ export function SearchPage() {
     setSpecialty("");
     setCityText("");
     setCity("");
-    setSex("");
+    setMinRating("");
     setPrice("");
     setDate("");
-    setLanguage("");
+    setPage(1);
   };
 
   return (
@@ -107,6 +133,7 @@ export function SearchPage() {
           className="search-inline"
           onSubmit={(e) => {
             e.preventDefault();
+            setPage(1);
             document
               .getElementById("results")
               ?.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -117,7 +144,10 @@ export function SearchPage() {
             <input
               aria-label="Spécialité ou médecin"
               value={query}
-              onChange={(e) => setQuery(e.target.value)}
+              onChange={(e) => {
+                setQuery(e.target.value);
+                setPage(1);
+              }}
               placeholder="Nom du médecin ou spécialité"
             />
           </label>
@@ -126,7 +156,10 @@ export function SearchPage() {
             <input
               aria-label="Ville"
               value={cityText}
-              onChange={(e) => setCityText(e.target.value)}
+              onChange={(e) => {
+                setCityText(e.target.value);
+                setPage(1);
+              }}
               placeholder="Ville ou wilaya"
             />
           </label>
@@ -164,19 +197,28 @@ export function SearchPage() {
               Spécialité
               <select
                 value={specialty}
-                onChange={(e) => setSpecialty(e.target.value)}
+                onChange={(e) => {
+                  setSpecialty(e.target.value);
+                  setPage(1);
+                }}
               >
                 <option value="">Toutes les spécialités</option>
-                {specialites.map((s) => (
+                {specialtyNames.map((s) => (
                   <option key={s}>{s}</option>
                 ))}
               </select>
             </label>
             <label>
               Ville
-              <select value={city} onChange={(e) => setCity(e.target.value)}>
+              <select
+                value={city}
+                onChange={(e) => {
+                  setCity(e.target.value);
+                  setPage(1);
+                }}
+              >
                 <option value="">Toutes les villes</option>
-                {villes.map((v) => (
+                {cities.map((v) => (
                   <option key={v}>{v}</option>
                 ))}
               </select>
@@ -186,31 +228,35 @@ export function SearchPage() {
               <input
                 type="date"
                 value={date}
-                onChange={(e) => setDate(e.target.value)}
+                onChange={(e) => {
+                  setDate(e.target.value);
+                  setPage(1);
+                }}
               />
             </label>
             <label>
-              Genre
-              <select value={sex} onChange={(e) => setSex(e.target.value)}>
-                <option value="">Tous</option>
-                <option>Femme</option>
-                <option>Homme</option>
-              </select>
-            </label>
-            <label>
-              Langue
+              Note minimum
               <select
-                value={language}
-                onChange={(e) => setLanguage(e.target.value)}
+                value={minRating}
+                onChange={(e) => {
+                  setMinRating(e.target.value);
+                  setPage(1);
+                }}
               >
-                <option value="">Toutes les langues</option>
-                <option>Français</option>
-                <option>Arabe</option>
+                <option value="">Toutes les notes</option>
+                <option value="4">4 étoiles et plus</option>
+                <option value="4.5">4.5 étoiles et plus</option>
               </select>
             </label>
             <label>
               Tarif maximum
-              <select value={price} onChange={(e) => setPrice(e.target.value)}>
+              <select
+                value={price}
+                onChange={(e) => {
+                  setPrice(e.target.value);
+                  setPage(1);
+                }}
+              >
                 <option value="">Tous les tarifs</option>
                 <option value="2500">2 500 DA</option>
                 <option value="3500">3 500 DA</option>
@@ -222,17 +268,24 @@ export function SearchPage() {
             <div className="results-heading">
               <div>
                 <h2>
-                  {list.length} médecin{list.length !== 1 ? "s" : ""} trouvé
-                  {list.length !== 1 ? "s" : ""}
+                  {meta.total} médecin{meta.total !== 1 ? "s" : ""} trouvé
+                  {meta.total !== 1 ? "s" : ""}
                 </h2>
                 <p>Des professionnels à votre écoute</p>
               </div>
               <label>
                 Trier par
-                <select value={sort} onChange={(e) => setSort(e.target.value)}>
-                  <option value="note">Les mieux notés</option>
-                  <option value="prix">Prix croissant</option>
-                  <option value="nom">Nom</option>
+                <select
+                  value={sort}
+                  onChange={(e) => {
+                    setSort(e.target.value);
+                    setPage(1);
+                  }}
+                >
+                  <option value="rating">Les mieux notés</option>
+                  <option value="fee_asc">Prix croissant</option>
+                  <option value="fee_desc">Prix décroissant</option>
+                  <option value="name">Nom</option>
                 </select>
               </label>
             </div>
@@ -256,18 +309,49 @@ export function SearchPage() {
               </div>
             )}
 
-            {list.length ? (
-              <div className="results-grid">
-                {list.map((d, i) => (
-                  <div
-                    className="fade-up"
-                    style={{ "--d": `${Math.min(i, 8) * 50}ms` }}
-                    key={d.id}
-                  >
-                    <DoctorCard doctor={d} />
-                  </div>
-                ))}
+            {error && <div className="notice">{error}</div>}
+
+            {loading ? (
+              <div className="surface empty-state">
+                <p>Recherche des praticiens en cours...</p>
               </div>
+            ) : list.length ? (
+              <>
+                <div className="results-grid">
+                  {list.map((d, i) => (
+                    <div
+                      className="fade-up"
+                      style={{ "--d": `${Math.min(i, 8) * 50}ms` }}
+                      key={d.id}
+                    >
+                      <DoctorCard doctor={d} />
+                    </div>
+                  ))}
+                </div>
+                {meta.totalPages > 1 && (
+                  <div className="button-row" style={{ marginTop: 24, justifyContent: "center" }}>
+                    <button
+                      type="button"
+                      className="button button-outline"
+                      disabled={!meta.hasPrev}
+                      onClick={() => setPage((p) => Math.max(1, p - 1))}
+                    >
+                      Précédent
+                    </button>
+                    <span className="muted" style={{ alignSelf: "center" }}>
+                      Page {meta.page} / {meta.totalPages}
+                    </span>
+                    <button
+                      type="button"
+                      className="button button-outline"
+                      disabled={!meta.hasNext}
+                      onClick={() => setPage((p) => p + 1)}
+                    >
+                      Suivant
+                    </button>
+                  </div>
+                )}
+              </>
             ) : (
               <div className="empty-state surface">
                 <span className="empty-icon">

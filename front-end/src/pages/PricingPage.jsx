@@ -1,9 +1,24 @@
 import { ArrowRight } from "lucide-react";
-import { useDemo } from "../context/demo-context";
+import { useNavigate } from "react-router-dom";
+import { useApp } from "../context/app-context";
 
-// Edit the pricing page content and behavior here.
 export function PricingPage() {
-  const { plans, notify } = useDemo();
+  const { plans, user, notify } = useApp();
+  const navigate = useNavigate();
+
+  const handleChoose = (plan) => {
+    if (!user) {
+      notify("Connectez-vous ou inscrivez-vous en tant que médecin pour souscrire.");
+      navigate("/register/medecin");
+      return;
+    }
+    if (user.role !== "DOCTOR") {
+      notify("Les abonnements sont réservés aux médecins.", "error");
+      return;
+    }
+    navigate(`/medecin-espace/abonnement?planId=${plan.id}`);
+  };
+
   return (
     <main>
       <div className="container inner-page">
@@ -14,7 +29,7 @@ export function PricingPage() {
         </div>
         <div className="pricing-grid">
           {plans
-            .filter((p) => p.actif)
+            .filter((p) => p.isActive)
             .map((p, i) => (
               <article
                 className={`surface price-card ${i === 1 ? "featured" : ""}`}
@@ -23,23 +38,26 @@ export function PricingPage() {
                 {i === 1 && (
                   <span className="price-badge">LE PLUS POPULAIRE</span>
                 )}
-                <h2>{p.nom}</h2>
+                <h2>{p.name}</h2>
                 <p>Pour développer votre activité en toute simplicité.</p>
                 <div className="price">
-                  <b>{p.prix.toLocaleString("fr-FR")}</b> DA{" "}
-                  <span>/ {p.dureeMois === 12 ? "an" : "mois"}</span>
+                  <b>{Number(p.price).toLocaleString("fr-FR")}</b> {p.currency}{" "}
+                  <span>/ {p.durationMonths === 12 ? "an" : `${p.durationMonths} mois`}</span>
                 </div>
                 <ul>
                   <li>Profil professionnel vérifié</li>
                   <li>Prise de rendez-vous en ligne</li>
-                  <li>Jusqu’à {p.nbMaxRendezVous} rendez-vous</li>
+                  <li>
+                    {p.maxAppointments
+                      ? `Jusqu’à ${p.maxAppointments} rendez-vous`
+                      : "Rendez-vous illimités"}
+                  </li>
                   <li>Gestion de votre planning</li>
                 </ul>
                 <button
+                  type="button"
                   className={`button ${i === 1 ? "button-primary" : "button-outline"} full`}
-                  onClick={() =>
-                    notify("Sélection de formule disponible en démonstration")
-                  }
+                  onClick={() => handleChoose(p)}
                 >
                   Choisir cette formule <ArrowRight size={16} />
                 </button>
@@ -47,7 +65,7 @@ export function PricingPage() {
             ))}
         </div>
         <p className="centered muted">
-          Paiements et abonnements simulés : aucun débit réel.
+          En mode développement, les paiements en ligne utilisent l’adaptateur de test simulé.
         </p>
       </div>
     </main>

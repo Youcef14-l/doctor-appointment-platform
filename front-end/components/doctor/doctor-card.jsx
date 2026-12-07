@@ -1,17 +1,19 @@
 import { Link } from "react-router-dom";
 import { MapPin, Star, ArrowUpRight, Heart, BadgeCheck } from "lucide-react";
-import { useDemo } from "@/src/context/demo-context";
+import { useApp } from "@/src/context/app-context";
 
-export function RatingStars({ value = 5 }) {
+export function RatingStars({ value = 0 }) {
+  const num = Number(value);
   return (
-    <span className="stars" aria-label={`${value} sur 5`}>
-      <Star size={15} fill="currentColor" /> <b>{Number(value).toFixed(1)}</b>
+    <span className="stars" aria-label={`${num} sur 5`}>
+      <Star size={15} fill="currentColor" />{" "}
+      <b>{num > 0 ? num.toFixed(1) : "Nouveau"}</b>
     </span>
   );
 }
 
 export function DoctorCard({ doctor, compact = false }) {
-  const { favorites, setFavorites, notify } = useDemo();
+  const { favorites, toggleFavorite } = useApp();
   const favorite = favorites.includes(doctor.id);
   const profile = `/medecin/${doctor.id}`;
   const fullName = `Dr ${doctor.prenom} ${doctor.nom}`;
@@ -32,14 +34,7 @@ export function DoctorCard({ doctor, compact = false }) {
           className={`favorite ${favorite ? "selected" : ""}`}
           aria-label={favorite ? "Retirer des favoris" : "Ajouter aux favoris"}
           aria-pressed={favorite}
-          onClick={() => {
-            setFavorites(
-              favorite
-                ? favorites.filter((id) => id !== doctor.id)
-                : [...favorites, doctor.id],
-            );
-            notify(favorite ? "Retiré des favoris" : "Ajouté aux favoris");
-          }}
+          onClick={() => toggleFavorite(doctor.id)}
         >
           <Heart size={18} fill={favorite ? "currentColor" : "none"} />
         </button>
@@ -54,14 +49,16 @@ export function DoctorCard({ doctor, compact = false }) {
         </div>
         <h3>
           <Link to={profile}>{fullName}</Link>
-          <BadgeCheck size={16} className="verified" aria-label="Vérifié" />
+          {doctor.verifiedAt && (
+            <BadgeCheck size={16} className="verified" aria-label="Vérifié" />
+          )}
         </h3>
         <p>
           <MapPin size={15} /> {doctor.ville}, Algérie
         </p>
         <div className="doctor-bottom">
           <span>
-            <b>{doctor.tarifConsultation.toLocaleString("fr-FR")} DA</b>
+            <b>{Number(doctor.tarifConsultation || 0).toLocaleString("fr-FR")} DA</b>
             <small> / consultation</small>
           </span>
           <Link to={profile} aria-label={`Voir le profil du ${fullName}`}>

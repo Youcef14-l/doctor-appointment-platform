@@ -1,44 +1,113 @@
-import { Link, useNavigate } from "react-router-dom";
-import { useState } from "react";
-import { ArrowLeft, ArrowRight, MapPin, CalendarDays, CheckCircle2, Clock3 } from "lucide-react";
-import { useDemo } from "../context/demo-context";
+import { Link } from "react-router-dom";
+import { useCallback, useEffect, useState } from "react";
+import {
+  ArrowLeft,
+  ArrowRight,
+  MapPin,
+  CalendarDays,
+  CheckCircle2,
+  Clock3,
+} from "lucide-react";
+import { useApp } from "../context/app-context";
 import { NotFound } from "./NotFound";
+import { doctorsApi } from "../services/doctorsApi";
+import { appointmentsApi } from "../services/appointmentsApi";
+import { mapDoctorToUi } from "../utils/mappers";
 
-// Edit the booking page content and behavior here.
 const today = () => new Date().toISOString().slice(0, 10);
+
 export function BookingPage({ id }) {
-  const { doctors, appointments, setAppointments, role, notify } = useDemo();
-  const navigate = useNavigate();
-  const d = doctors.find((x) => x.id === id);
+  const { user, notify } = useApp();
+  const [doctor, setDoctor] = useState(null);
+  const [loadingDoctor, setLoadingDoctor] = useState(true);
+  const [notFound, setNotFound] = useState(false);
+
   const [step, setStep] = useState(1);
   const [date, setDate] = useState(today());
+  const [slots, setSlots] = useState([]);
+  const [loadingSlots, setLoadingSlots] = useState(false);
   const [slot, setSlot] = useState("");
   const [motif, setMotif] = useState("");
+  const [submitting, setSubmitting] = useState(false);
   const [confirmed, setConfirmed] = useState(null);
-  if (!d) return <NotFound />;
-  const slots = [
-    "08:00",
-    "08:30",
-    "09:00",
-    "09:30",
-    "10:00",
-    "10:30",
-    "11:00",
-    "13:00",
-    "13:30",
-    "14:00",
-    "14:30",
-    "15:00",
-  ];
-  const taken = appointments
-    .filter(
-      (a) =>
-        a.doctorId === id &&
-        a.date === date &&
-        !["ANNULE", "ABSENT"].includes(a.statut),
-    )
-    .map((a) => a.heureDebut);
-  const weekday = new Date(`${date}T12:00:00`).getDay();
+
+  useEffect(() => {
+    let active = true;
+    async function loadDoctor() {
+      setLoadingDoctor(true);
+      try {
+        const res = await doctorsApi.getById(id);
+        if (!active) return;
+        setDoctor(mapDoctorToUi(res.data));
+      } catch {
+        if (active) setNotFound(true);
+      } finally {
+        if (active) setLoadingDoctor(false);
+      }
+    }
+    loadDoctor();
+    return () => {
+      active = false;
+    };
+  }, [id]);
+
+  const fetchSlots = useCallback(async () => {
+    if (!id || !date) return;
+    setLoadingSlots(true);
+    try {
+      const res = await doctorsApi.getAvailableSlots(id, date);
+      setSlots(res.data?.slots || []);
+    } catch (err) {
+      setSlots([]);
+      notify(err.message || "Impossible de charger les créneaux.", "error");
+    } finally {
+      setLoadingSlots(false);
+    }
+  }, [id, date, notify]);
+
+  useEffect(() => {
+    if (doctor) {
+      fetchSlots();
+    }
+  }, [doctor, fetchSlots]);
+
+  if (loadingDoctor) {
+    return (
+      <main className="page-bg">
+        <div className="container booking-wrap">
+          <div className="surface empty-state">
+            <p>Chargement...</p>
+          </div>
+        </div>
+      </main>
+    );
+  }
+
+  if (notFound || !doctor) return <NotFound />;
+
+  const handleConfirm = async () => {
+    if (!user || user.role !== "PATIENT" || submitting) return;
+    setSubmitting(true);
+    try {
+      const res = await appointmentsApi.create({
+        doctorId: id,
+        date,
+        startTime: slot,
+        reason: motif.trim() || undefined,
+      });
+      setConfirmed(res.data);
+      setStep(3);
+      notify("Rendez-vous enregistré !");
+    } catch (err) {
+      notify(err.message || "Ce créneau n’est plus disponible.", "error");
+      setSlot("");
+      setStep(1);
+      fetchSlots();
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   return (
     <main className="page-bg">
       <div className="container booking-wrap">
@@ -77,26 +146,30 @@ export function BookingPage({ id }) {
                   />
                 </label>
                 <h3>Horaires disponibles</h3>
-                {weekday === 0 ? (
+                {loadingSlots ? (
+                  <p className="muted">Chargement des créneaux...</p>
+                ) : slots.length === 0 ? (
                   <p>
-                    Le cabinet est fermé le dimanche. Veuillez choisir une autre
-                    date.
+                    Aucun horaire disponible pour cette date. Veuillez choisir
+                    une autre journée.
                   </p>
                 ) : (
                   <div className="slot-grid">
-                    {slots.map((t) => (
+                    {slots.map((s) => (
                       <button
-                        disabled={taken.includes(t)}
-                        className={slot === t ? "selected" : ""}
-                        onClick={() => setSlot(t)}
-                        key={t}
+                        type="button"
+                        disabled={!s.available}
+                        className={slot === s.startTime ? "selected" : ""}
+                        onClick={() => setSlot(s.startTime)}
+                        key={s.startTime}
                       >
-                        {t}
+                        {s.startTime}
                       </button>
                     ))}
                   </div>
                 )}
                 <button
+                  type="button"
                   disabled={!slot || date < today()}
                   onClick={() => setStep(2)}
                   className="button button-primary full"
@@ -117,53 +190,48 @@ export function BookingPage({ id }) {
                     rows={4}
                   />
                 </label>
-                {!role && (
+                {!user ? (
                   <div className="notice">
-                    Mode démonstration : la réservation sera associée à un
-                    patient fictif. Vous pouvez aussi{" "}
-                    <Link to="/login">choisir un espace de démonstration</Link>.
+                    Connectez-vous avec un compte patient pour confirmer votre
+                    rendez-vous.{" "}
+                    <Link to={`/login?redirect=/rdv/nouveau/${id}`}>
+                      Se connecter
+                    </Link>{" "}
+                    ou <Link to="/register">créer un compte patient</Link>.
                   </div>
-                )}
+                ) : user.role !== "PATIENT" ? (
+                  <div className="notice">
+                    Seuls les comptes patients peuvent réserver une consultation.
+                  </div>
+                ) : null}
                 <div className="button-row">
                   <button
+                    type="button"
                     className="button button-outline"
                     onClick={() => setStep(1)}
                   >
                     Retour
                   </button>
                   <button
+                    type="button"
+                    disabled={!user || user.role !== "PATIENT" || submitting}
                     className="button button-primary"
-                    onClick={() => {
-                      if (taken.includes(slot)) {
-                        notify("Ce créneau n’est plus disponible.");
-                        setStep(1);
-                        return;
-                      }
-                      const a = {
-                        id: String(Date.now()),
-                        doctorId: id,
-                        patientId: "1",
-                        date,
-                        heureDebut: slot,
-                        statut: "CONFIRME",
-                        motif: motif || "Consultation",
-                      };
-                      setAppointments([a, ...appointments]);
-                      setConfirmed(a);
-                      setStep(3);
-                    }}
+                    onClick={handleConfirm}
                   >
-                    Confirmer le rendez-vous
+                    {submitting
+                      ? "Enregistrement..."
+                      : "Confirmer le rendez-vous"}
                   </button>
                 </div>
               </>
             ) : (
               <div className="confirmation">
                 <CheckCircle2 size={52} />
-                <h2>Votre rendez-vous est confirmé !</h2>
+                <h2>Votre demande de rendez-vous est enregistrée !</h2>
                 <p>
-                  Votre réservation de démonstration a bien été enregistrée pour
-                  le {confirmed?.date} à {confirmed?.heureDebut}.
+                  Votre rendez-vous pour le {confirmed?.date} à{" "}
+                  {confirmed?.startTime} est en attente de confirmation par le
+                  praticien.
                 </p>
                 <Link
                   className="button button-primary"
@@ -177,19 +245,19 @@ export function BookingPage({ id }) {
           <aside className="surface booking-summary">
             <h3>Votre praticien</h3>
             <div className="summary-doctor">
-              <img src={d.photo} alt="" />
+              <img src={doctor.photo} alt="" />
               <div>
                 <b>
-                  Dr {d.prenom} {d.nom}
+                  Dr {doctor.prenom} {doctor.nom}
                 </b>
-                <span>{d.specialite}</span>
+                <span>{doctor.specialite}</span>
               </div>
             </div>
             <div className="summary-line">
-              <MapPin size={16} /> {d.adresseCabinet}, {d.ville}
+              <MapPin size={16} /> {doctor.adresseCabinet}, {doctor.ville}
             </div>
             <div className="summary-line">
-              <Clock3 size={16} /> {d.dureeConsultation} minutes
+              <Clock3 size={16} /> {doctor.dureeConsultation} minutes
             </div>
             {slot && (
               <div className="summary-line">
@@ -198,7 +266,7 @@ export function BookingPage({ id }) {
             )}
             <div className="summary-total">
               <span>Consultation</span>
-              <b>{d.tarifConsultation} DA</b>
+              <b>{doctor.tarifConsultation.toLocaleString("fr-FR")} DA</b>
             </div>
           </aside>
         </div>
