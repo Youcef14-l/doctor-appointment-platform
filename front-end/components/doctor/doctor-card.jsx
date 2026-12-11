@@ -1,6 +1,7 @@
 import { Link } from "react-router-dom";
 import { MapPin, Star, ArrowUpRight, Heart, BadgeCheck } from "lucide-react";
 import { useApp } from "@/src/context/app-context";
+import { DoctorAvatar } from "@/components/doctor/doctor-avatar";
 
 export function RatingStars({ value = 0 }) {
   const num = Number(value);
@@ -27,7 +28,12 @@ export function DoctorCard({ doctor, compact = false }) {
           tabIndex={-1}
           aria-hidden="true"
         >
-          <img src={doctor.photo} alt={fullName} loading="lazy" />
+          <DoctorAvatar
+            src={doctor.photo}
+            firstName={doctor.prenom}
+            lastName={doctor.nom}
+            alt={fullName}
+          />
         </Link>
         <button
           type="button"
@@ -38,9 +44,11 @@ export function DoctorCard({ doctor, compact = false }) {
         >
           <Heart size={18} fill={favorite ? "currentColor" : "none"} />
         </button>
-        <span className="available">
-          <span /> Disponible
-        </span>
+        {(doctor.weeklySchedules?.length || 0) > 0 && (
+          <span className="available">
+            <span /> Disponible
+          </span>
+        )}
       </div>
       <div className="doctor-info">
         <div className="doctor-top">

@@ -2,6 +2,7 @@ import { Router } from "express";
 import { doctorsController } from "./doctors.controller.js";
 import { authenticate } from "../../middleware/authenticate.js";
 import { authorize } from "../../middleware/authorize.js";
+import { uploadSingleImage } from "../../middleware/upload.js";
 import { validate } from "../../middleware/validate.js";
 import { ROLES } from "../../shared/constants/enums.js";
 import { idParamSchema } from "../../shared/validators/common.js";
@@ -15,6 +16,19 @@ router.get(
   authenticate,
   authorize(ROLES.DOCTOR),
   doctorsController.listMyPatients,
+);
+router.post(
+  "/me/profile-image",
+  authenticate,
+  authorize(ROLES.DOCTOR),
+  uploadSingleImage("image"),
+  doctorsController.uploadProfileImage,
+);
+router.delete(
+  "/me/profile-image",
+  authenticate,
+  authorize(ROLES.DOCTOR),
+  doctorsController.deleteProfileImage,
 );
 
 router.get(

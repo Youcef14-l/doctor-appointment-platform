@@ -46,8 +46,25 @@ export const platformApi = {
     return apiRequest("/notifications/me");
   },
 
+  markNotificationRead(id) {
+    return apiRequest(`/notifications/${id}/read`, { method: "PATCH" });
+  },
+
   markAllNotificationsRead() {
     return apiRequest("/notifications/read-all", { method: "PATCH" });
+  },
+
+  // Patient favorites
+  getMyFavorites() {
+    return apiRequest("/favorites/me");
+  },
+
+  addFavorite(doctorId) {
+    return apiRequest(`/favorites/${doctorId}`, { method: "POST" });
+  },
+
+  removeFavorite(doctorId) {
+    return apiRequest(`/favorites/${doctorId}`, { method: "DELETE" });
   },
 
   // Administration

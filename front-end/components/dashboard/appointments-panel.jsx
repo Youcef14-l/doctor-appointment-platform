@@ -4,6 +4,7 @@ import { useApp } from "@/src/context/app-context";
 import { appointmentsApi } from "@/src/services/appointmentsApi";
 import { doctorsApi } from "@/src/services/doctorsApi";
 import { STATUS_CSS_CLASS, STATUS_LABELS } from "@/src/utils/mappers";
+import { DoctorAvatar } from "@/components/doctor/doctor-avatar";
 
 export function StatusBadge({ value }) {
   const cssSuffix = STATUS_CSS_CLASS[value] || value;
@@ -30,6 +31,8 @@ export function AppointmentsPanel({ section, limitPreview = null, onChanged }) {
 
   const [reviewTarget, setReviewTarget] = useState(null);
   const [consultTarget, setConsultTarget] = useState(null);
+  const [cancelTarget, setCancelTarget] = useState(null);
+  const [cancelReason, setCancelReason] = useState("");
   const [rescheduleTarget, setRescheduleTarget] = useState(null);
   const [rescheduleDate, setRescheduleDate] = useState("");
   const [rescheduleSlots, setRescheduleSlots] = useState([]);
@@ -60,19 +63,18 @@ export function AppointmentsPanel({ section, limitPreview = null, onChanged }) {
     load();
   }, [load]);
 
-  const handleStatusChange = async (appt, nextStatus) => {
+  const handleStatusChange = async (appt, nextStatus, reasonArg) => {
     if (busyId) return;
-    let cancellationReason;
-    if (nextStatus === "CANCELLED") {
-      const msg = window.prompt("Motif d’annulation (facultatif) :") ?? "";
-      if (!window.confirm("Confirmer l’annulation de ce rendez-vous ?")) return;
-      cancellationReason = msg.trim() || undefined;
+    if (nextStatus === "CANCELLED" && reasonArg === undefined) {
+      setCancelTarget(appt);
+      setCancelReason("");
+      return;
     }
     setBusyId(appt.id);
     try {
       await appointmentsApi.updateStatus(appt.id, {
         status: nextStatus,
-        cancellationReason,
+        cancellationReason: reasonArg || undefined,
       });
       notify("Statut du rendez-vous mis à jour");
       await load();
@@ -82,6 +84,16 @@ export function AppointmentsPanel({ section, limitPreview = null, onChanged }) {
     } finally {
       setBusyId(null);
     }
+  };
+
+  const submitCancellation = async (e) => {
+    e.preventDefault();
+    if (!cancelTarget || busyId) return;
+    const target = cancelTarget;
+    const reason = cancelReason.trim();
+    setCancelTarget(null);
+    setCancelReason("");
+    await handleStatusChange(target, "CANCELLED", reason);
   };
 
   const openReschedule = async (appt) => {
@@ -253,21 +265,34 @@ export function AppointmentsPanel({ section, limitPreview = null, onChanged }) {
               {items.map((a) => (
                 <tr key={a.id}>
                   <td>
-                    <b>
-                      {isPatient
-                        ? `Dr ${a.doctor?.firstName || ""} ${a.doctor?.lastName || ""}`
-                        : `${a.patient?.firstName || ""} ${a.patient?.lastName || ""}`}
-                    </b>
-                    <small>
-                      {isPatient
-                        ? `${a.doctor?.specialty?.name || ""} ${a.reason ? `· ${a.reason}` : ""}`
-                        : a.reason || "Consultation"}
-                    </small>
-                    {a.consultation?.report && (
-                      <small style={{ display: "block", color: "#0d938a" }}>
-                        Compte-rendu : {a.consultation.report}
-                      </small>
-                    )}
+                    <div className={isPatient ? "appt-person-cell" : ""}>
+                      {isPatient && (
+                        <DoctorAvatar
+                          src={a.doctor?.profileImageUrl}
+                          firstName={a.doctor?.firstName}
+                          lastName={a.doctor?.lastName}
+                          decorative
+                          className="appt-doctor-avatar"
+                        />
+                      )}
+                      <div>
+                        <b>
+                          {isPatient
+                            ? `Dr ${a.doctor?.firstName || ""} ${a.doctor?.lastName || ""}`
+                            : `${a.patient?.firstName || ""} ${a.patient?.lastName || ""}`}
+                        </b>
+                        <small>
+                          {isPatient
+                            ? `${a.doctor?.specialty?.name || ""} ${a.reason ? `· ${a.reason}` : ""}`
+                            : a.reason || "Consultation"}
+                        </small>
+                        {a.consultation?.report && (
+                          <small style={{ display: "block", color: "#0d938a" }}>
+                            Compte-rendu : {a.consultation.report}
+                          </small>
+                        )}
+                      </div>
+                    </div>
                   </td>
                   <td>{a.date}</td>
                   <td>
@@ -458,6 +483,49 @@ export function AppointmentsPanel({ section, limitPreview = null, onChanged }) {
             </button>
             <button className="button button-primary" type="submit">
               Envoyer
+            </button>
+          </div>
+        </form>
+      )}
+
+      {cancelTarget && (
+        <form
+          className="inline-form"
+          role="dialog"
+          aria-labelledby="cancel-dialog-title"
+          onSubmit={submitCancellation}
+        >
+          <h3 id="cancel-dialog-title">
+            Confirmer l’annulation —{" "}
+            {isPatient
+              ? `Dr ${cancelTarget.doctor?.firstName} ${cancelTarget.doctor?.lastName}`
+              : `${cancelTarget.patient?.firstName} ${cancelTarget.patient?.lastName}`}
+          </h3>
+          <p className="muted">
+            Rendez-vous du {cancelTarget.date} à {cancelTarget.startTime}.
+          </p>
+          <label className="field">
+            Motif d’annulation (facultatif)
+            <textarea
+              rows={2}
+              value={cancelReason}
+              onChange={(e) => setCancelReason(e.target.value)}
+              placeholder="Précisez la raison de l’annulation..."
+            />
+          </label>
+          <div className="button-row">
+            <button
+              type="button"
+              className="button button-outline"
+              onClick={() => {
+                setCancelTarget(null);
+                setCancelReason("");
+              }}
+            >
+              Conserver le rendez-vous
+            </button>
+            <button className="button button-primary" type="submit" disabled={busyId === cancelTarget.id}>
+              Confirmer l’annulation
             </button>
           </div>
         </form>

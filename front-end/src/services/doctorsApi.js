@@ -1,4 +1,4 @@
-import { apiRequest } from "./apiClient";
+import { apiRequest, apiUpload } from "./apiClient";
 
 export const doctorsApi = {
   search(params) {
@@ -60,6 +60,18 @@ export const doctorsApi = {
 
   deleteUnavailability(id) {
     return apiRequest(`/availability/me/unavailabilities/${id}`, {
+      method: "DELETE",
+    });
+  },
+
+  uploadProfileImage(file, onProgress) {
+    const formData = new FormData();
+    formData.append("image", file);
+    return apiUpload("/doctors/me/profile-image", formData, { onProgress });
+  },
+
+  deleteProfileImage() {
+    return apiRequest("/doctors/me/profile-image", {
       method: "DELETE",
     });
   },

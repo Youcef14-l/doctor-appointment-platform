@@ -9,6 +9,7 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { RatingStars } from "@/components/doctor/doctor-card";
+import { DoctorAvatar } from "@/components/doctor/doctor-avatar";
 import { NotFound } from "./NotFound";
 import { doctorsApi } from "../services/doctorsApi";
 import { mapDoctorToUi, WEEKDAY_LABELS } from "../utils/mappers";
@@ -72,7 +73,12 @@ export function DoctorPage({ id }) {
           <div>
             <div className="profile-card">
               <div className="profile-intro">
-                <img src={doctor.photo} alt={`Dr ${doctor.prenom} ${doctor.nom}`} />
+                <DoctorAvatar
+                  src={doctor.photo}
+                  firstName={doctor.prenom}
+                  lastName={doctor.nom}
+                  alt={`Dr ${doctor.prenom} ${doctor.nom}`}
+                />
                 <div>
                   <span className="specialty-label">{doctor.specialite}</span>
                   <h1>
@@ -95,9 +101,12 @@ export function DoctorPage({ id }) {
                   </div>
                 </div>
               </div>
-              <div className="tabs">
+              <div className="tabs" role="tablist" aria-label="Informations du praticien">
                 {["À propos", "Avis", "Localisation"].map((t) => (
                   <button
+                    type="button"
+                    role="tab"
+                    aria-selected={tab === t}
                     className={tab === t ? "active" : ""}
                     key={t}
                     onClick={() => setTab(t)}

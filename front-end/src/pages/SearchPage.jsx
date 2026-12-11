@@ -16,7 +16,7 @@ const findIn = (list, value) =>
   list.find((x) => x.toLowerCase() === value.toLowerCase()) || "";
 
 export function SearchPage() {
-  const [params] = useSearchParams();
+  const [params, setSearchParams] = useSearchParams();
   const { specialties, cities } = useApp();
   const specialtyNames = specialties.map((s) => s.name);
 
@@ -57,6 +57,17 @@ export function SearchPage() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [specialties.length, cities.length]);
+
+  // Keep URL query parameters synchronized with active search filters
+  useEffect(() => {
+    const next = new URLSearchParams();
+    if (specialty) next.set("specialite", specialty);
+    else if (query.trim()) next.set("specialite", query.trim());
+    if (city) next.set("ville", city);
+    else if (cityText.trim()) next.set("ville", cityText.trim());
+    if (date) next.set("date", date);
+    setSearchParams(next, { replace: true });
+  }, [query, specialty, cityText, city, date, setSearchParams]);
 
   useEffect(() => {
     let active = true;

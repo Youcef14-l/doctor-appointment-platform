@@ -1,19 +1,3 @@
-const FALLBACK_PHOTOS = [
-  "https://images.unsplash.com/photo-1559839734-2b71ea197ec2?auto=format&fit=crop&w=400&q=80",
-  "https://images.unsplash.com/photo-1612349317150-e413f6a5b16d?auto=format&fit=crop&w=400&q=80",
-  "https://images.unsplash.com/photo-1594824476967-48c8b964273f?auto=format&fit=crop&w=400&q=80",
-  "https://images.unsplash.com/photo-1551836022-d5d88e9218df?auto=format&fit=crop&w=400&q=80",
-  "https://images.unsplash.com/photo-1622253692010-333f2da6031d?auto=format&fit=crop&w=400&q=80",
-];
-
-function deterministicPhoto(id = "") {
-  let hash = 0;
-  for (let i = 0; i < id.length; i += 1) {
-    hash = (hash * 31 + id.charCodeAt(i)) >>> 0;
-  }
-  return FALLBACK_PHOTOS[hash % FALLBACK_PHOTOS.length];
-}
-
 export const STATUS_LABELS = {
   PLANNED: "Planifié",
   CONFIRMED: "Confirmé",
@@ -73,6 +57,8 @@ export const ORDERED_WEEKDAYS = [
 /**
  * Adapts a backend doctor API object into the shape expected by existing UI components
  * while preserving raw backend fields.
+ * Never substitutes random external images for missing profile photos; `photo` is null
+ * when the doctor has not uploaded a real profile image.
  */
 export function mapDoctorToUi(doc) {
   if (!doc) return null;
@@ -80,7 +66,7 @@ export function mapDoctorToUi(doc) {
     ...doc,
     prenom: doc.firstName,
     nom: doc.lastName,
-    photo: deterministicPhoto(doc.id),
+    photo: doc.profileImageUrl || null,
     specialite: doc.specialty?.name || "Médecin",
     numeroLicence: doc.licenseNumber,
     biographie:

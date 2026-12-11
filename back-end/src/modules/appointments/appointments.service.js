@@ -57,6 +57,7 @@ function formatAppointment(appt) {
           id: appt.doctor.userId,
           firstName: appt.doctor.user?.firstName,
           lastName: appt.doctor.user?.lastName,
+          profileImageUrl: appt.doctor.profileImageUrl || null,
           consultationFee: Number(appt.doctor.consultationFee),
           consultationDuration: appt.doctor.consultationDuration,
           specialty: appt.doctor.specialty,

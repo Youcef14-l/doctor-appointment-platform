@@ -3,6 +3,11 @@ import { NotFoundError } from "../../shared/errors/AppError.js";
 import { ACCOUNT_STATUSES } from "../../shared/constants/enums.js";
 import { formatDbTime } from "../../shared/utils/timezone.js";
 import { buildPaginationMeta } from "../../shared/utils/pagination.js";
+import { createImageStorageAdapter } from "../../patterns/adapters/imageStorage.adapter.js";
+import {
+  buildDoctorProfileImagePath,
+  validateProfileImageFile,
+} from "../../shared/utils/imageUpload.js";
 
 function formatDoctorCard(doc, ratingStats) {
   const stats = ratingStats?.get(doc.userId) || { averageRating: 0, reviewCount: 0 };
@@ -13,6 +18,7 @@ function formatDoctorCard(doc, ratingStats) {
     status: doc.user.status,
     licenseNumber: doc.licenseNumber,
     biography: doc.biography,
+    profileImageUrl: doc.profileImageUrl || null,
     consultationFee: Number(doc.consultationFee),
     consultationDuration: doc.consultationDuration,
     verifiedAt: doc.verifiedAt,
@@ -36,7 +42,10 @@ function formatDoctorCard(doc, ratingStats) {
   };
 }
 
-export function createDoctorsService(repo = doctorsRepository) {
+export function createDoctorsService(
+  repo = doctorsRepository,
+  imageStorage = createImageStorageAdapter(),
+) {
   return {
     async searchDoctors(query, pagination) {
       const doctors = await repo.searchActiveDoctors(query);
@@ -103,6 +112,61 @@ export function createDoctorsService(repo = doctorsRepository) {
 
     async listMyPatients(doctorId) {
       return repo.findPatientsForDoctor(doctorId);
+    },
+
+    async uploadProfileImage(doctorId, file) {
+      const validated = validateProfileImageFile(file);
+      const existing = await repo.findDoctorImageByUserId(doctorId);
+      if (!existing) {
+        throw new NotFoundError("Doctor profile not found.");
+      }
+
+      const objectPath = buildDoctorProfileImagePath(doctorId, validated.ext);
+      const uploaded = await imageStorage.upload({
+        objectPath,
+        buffer: validated.buffer,
+        contentType: validated.contentType,
+      });
+
+      let updated;
+      try {
+        updated = await repo.updateDoctorProfileImage(doctorId, {
+          profileImageUrl: uploaded.url,
+          profileImagePath: uploaded.path,
+        });
+      } catch (dbErr) {
+        // Roll back newly uploaded object if database update fails
+        await imageStorage.remove(uploaded.path).catch(() => {});
+        throw dbErr;
+      }
+
+      if (existing.profileImagePath && existing.profileImagePath !== uploaded.path) {
+        await imageStorage.remove(existing.profileImagePath).catch(() => {});
+      }
+
+      return {
+        profileImageUrl: updated.profileImageUrl,
+      };
+    },
+
+    async deleteProfileImage(doctorId) {
+      const existing = await repo.findDoctorImageByUserId(doctorId);
+      if (!existing) {
+        throw new NotFoundError("Doctor profile not found.");
+      }
+
+      await repo.updateDoctorProfileImage(doctorId, {
+        profileImageUrl: null,
+        profileImagePath: null,
+      });
+
+      if (existing.profileImagePath) {
+        await imageStorage.remove(existing.profileImagePath).catch(() => {});
+      }
+
+      return {
+        profileImageUrl: null,
+      };
     },
   };
 }

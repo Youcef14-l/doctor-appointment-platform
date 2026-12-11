@@ -82,3 +82,60 @@ export async function apiRequest(path, { method = "GET", body, params, skipAuthH
 
   return json;
 }
+
+/**
+ * Uploads multipart/form-data to the MaSanté REST API with JWT authentication
+ * and real upload progress reporting via XMLHttpRequest.
+ */
+export function apiUpload(path, formData, { onProgress } = {}) {
+  const url = new URL(`${API_BASE}${path}`, window.location.origin);
+  const token = getStoredToken();
+
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", url.toString());
+    xhr.setRequestHeader("Accept", "application/json");
+    if (token) {
+      xhr.setRequestHeader("Authorization", `Bearer ${token}`);
+    }
+
+    if (typeof onProgress === "function") {
+      xhr.upload.onprogress = (event) => {
+        if (event.lengthComputable) {
+          onProgress(Math.round((event.loaded / event.total) * 100));
+        }
+      };
+    }
+
+    xhr.onload = () => {
+      let json = null;
+      try {
+        json = JSON.parse(xhr.responseText);
+      } catch {
+        json = null;
+      }
+
+      if (xhr.status >= 200 && xhr.status < 300) {
+        resolve(json);
+        return;
+      }
+
+      const message = json?.message || `Erreur serveur (${xhr.status})`;
+      if (xhr.status === 401 && unauthorizedHandler) {
+        unauthorizedHandler(message);
+      }
+      reject(new ApiError(message, xhr.status, json?.errors || []));
+    };
+
+    xhr.onerror = () => {
+      reject(
+        new ApiError(
+          "Impossible de contacter le serveur. Vérifiez votre connexion.",
+          0,
+        ),
+      );
+    };
+
+    xhr.send(formData);
+  });
+}

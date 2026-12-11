@@ -1,3 +1,4 @@
+import path from "node:path";
 import express from "express";
 import cors from "cors";
 import { env } from "./config/env.js";
@@ -23,6 +24,7 @@ import subscriptionsRoutes from "./modules/subscriptions/subscriptions.routes.js
 import paymentsRoutes from "./modules/payments/payments.routes.js";
 import notificationsRoutes from "./modules/notifications/notifications.routes.js";
 import administrationRoutes from "./modules/administration/administration.routes.js";
+import favoritesRoutes from "./modules/favorites/favorites.routes.js";
 
 export function createApp() {
   const app = express();
@@ -46,6 +48,14 @@ export function createApp() {
   );
 
   app.use(express.json({ limit: "1mb" }));
+  app.use(
+    "/api/uploads",
+    (_req, res, next) => {
+      res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
+      next();
+    },
+    express.static(path.resolve(process.cwd(), env.UPLOAD_DIR || "uploads")),
+  );
   app.use(
     "/api",
     createRateLimiter({
@@ -78,6 +88,7 @@ export function createApp() {
   app.use("/api/payments", paymentsRoutes);
   app.use("/api/notifications", notificationsRoutes);
   app.use("/api/admin", administrationRoutes);
+  app.use("/api/favorites", favoritesRoutes);
 
   app.use(notFoundHandler);
   app.use(errorHandler);

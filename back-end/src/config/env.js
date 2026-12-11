@@ -12,6 +12,10 @@ const envSchema = z.object({
   JWT_EXPIRES_IN: z.string().default("7d"),
   CORS_ORIGIN: z.string().default("http://localhost:3000"),
   APP_TIMEZONE: z.string().default("Africa/Algiers"),
+  SUPABASE_URL: z.string().url().optional().or(z.literal("")),
+  SUPABASE_SERVICE_ROLE_KEY: z.string().optional().or(z.literal("")),
+  SUPABASE_STORAGE_BUCKET: z.string().default("doctor-profiles"),
+  UPLOAD_DIR: z.string().default("uploads"),
 });
 
 const parsed = envSchema.safeParse(process.env);

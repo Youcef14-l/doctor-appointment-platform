@@ -49,4 +49,20 @@ export const doctorsController = {
       data,
     });
   },
+
+  async uploadProfileImage(req, res) {
+    const data = await doctorsService.uploadProfileImage(req.user.id, req.file);
+    return sendSuccess(res, {
+      message: "Profile image uploaded",
+      data,
+    });
+  },
+
+  async deleteProfileImage(req, res) {
+    const data = await doctorsService.deleteProfileImage(req.user.id);
+    return sendSuccess(res, {
+      message: "Profile image removed",
+      data,
+    });
+  },
 };

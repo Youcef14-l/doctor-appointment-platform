@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useApp } from "@/src/context/app-context";
 import { authApi } from "@/src/services/authApi";
 import { doctorsApi } from "@/src/services/doctorsApi";
+import { DoctorProfileImageManager } from "@/components/dashboard/doctor-image-manager";
 
 export function ProfileForm({ section }) {
   const { user, specialties, refreshUser, refreshCatalog, notify } = useApp();
@@ -90,6 +91,7 @@ export function ProfileForm({ section }) {
 
   return (
     <div className="form-stack">
+      {isDoctor && <DoctorProfileImageManager />}
       <div className="surface form-card">
         <h2>Informations personnelles</h2>
         <p>Mettez à jour les informations de votre compte.</p>

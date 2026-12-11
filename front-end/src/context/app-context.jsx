@@ -10,26 +10,13 @@ import { platformApi } from "../services/platformApi";
 
 const AppContext = createContext(null);
 
-function getFavoritesKey(userId) {
-  return `masante_favorites_${userId || "guest"}`;
-}
-
-function readFavorites(userId) {
-  try {
-    const raw = localStorage.getItem(getFavoritesKey(userId));
-    return raw ? JSON.parse(raw) : [];
-  } catch {
-    return [];
-  }
-}
-
 export function AppProvider({ children }) {
   const [user, setUser] = useState(null);
   const [authLoading, setAuthLoading] = useState(() => Boolean(getStoredToken()));
   const [specialties, setSpecialties] = useState([]);
   const [cities, setCities] = useState([]);
   const [plans, setPlans] = useState([]);
-  const [favorites, setFavorites] = useState(() => readFavorites(null));
+  const [favorites, setFavorites] = useState([]);
   const [toast, setToast] = useState({ message: "", type: "info" });
 
   const notify = useCallback((message, type = "info") => {
@@ -63,26 +50,41 @@ export function AppProvider({ children }) {
     }
   }, []);
 
+  const loadFavorites = useCallback(async (loggedUser) => {
+    if (!loggedUser || loggedUser.role !== "PATIENT") {
+      setFavorites([]);
+      return;
+    }
+    try {
+      const res = await platformApi.getMyFavorites();
+      setFavorites((res.data || []).map((d) => d.id));
+    } catch {
+      setFavorites([]);
+    }
+  }, []);
+
   const refreshUser = useCallback(async () => {
     const token = getStoredToken();
     if (!token) {
       setUser(null);
+      setFavorites([]);
       setAuthLoading(false);
       return null;
     }
     try {
       const res = await authApi.getMe();
       setUser(res.data);
-      setFavorites(readFavorites(res.data?.id));
+      await loadFavorites(res.data);
       return res.data;
     } catch {
       setStoredToken(null);
       setUser(null);
+      setFavorites([]);
       return null;
     } finally {
       setAuthLoading(false);
     }
-  }, []);
+  }, [loadFavorites]);
 
   useEffect(() => {
     refreshCatalog();
@@ -93,7 +95,7 @@ export function AppProvider({ children }) {
     const res = await authApi.login(credentials);
     setStoredToken(res.data.token);
     setUser(res.data.user);
-    setFavorites(readFavorites(res.data.user?.id));
+    await loadFavorites(res.data.user);
     return res.data.user;
   };
 
@@ -101,7 +103,7 @@ export function AppProvider({ children }) {
     const res = await authApi.registerPatient(payload);
     setStoredToken(res.data.token);
     setUser(res.data.user);
-    setFavorites(readFavorites(res.data.user?.id));
+    await loadFavorites(res.data.user);
     return res.data.user;
   };
 
@@ -109,7 +111,7 @@ export function AppProvider({ children }) {
     const res = await authApi.registerDoctor(payload);
     setStoredToken(res.data.token);
     setUser(res.data.user);
-    setFavorites(readFavorites(res.data.user?.id));
+    setFavorites([]);
     return res.data.user;
   };
 
@@ -123,23 +125,34 @@ export function AppProvider({ children }) {
     } finally {
       setStoredToken(null);
       setUser(null);
-      setFavorites(readFavorites(null));
+      setFavorites([]);
       notify("Vous êtes déconnecté.");
     }
   };
 
-  const toggleFavorite = (doctorId) => {
-    setFavorites((prev) => {
-      const exists = prev.includes(doctorId);
-      const next = exists ? prev.filter((id) => id !== doctorId) : [...prev, doctorId];
-      try {
-        localStorage.setItem(getFavoritesKey(user?.id), JSON.stringify(next));
-      } catch {
-        // Ignore storage quota errors
+  const toggleFavorite = async (doctorId) => {
+    if (!user || user.role !== "PATIENT") {
+      notify("Connectez-vous avec un compte patient pour enregistrer vos favoris.", "error");
+      return;
+    }
+    const exists = favorites.includes(doctorId);
+    setFavorites((prev) =>
+      exists ? prev.filter((id) => id !== doctorId) : [...prev, doctorId],
+    );
+    try {
+      if (exists) {
+        await platformApi.removeFavorite(doctorId);
+        notify("Retiré des favoris");
+      } else {
+        await platformApi.addFavorite(doctorId);
+        notify("Ajouté aux favoris");
       }
-      notify(exists ? "Retiré des favoris" : "Ajouté aux favoris");
-      return next;
-    });
+    } catch (err) {
+      setFavorites((prev) =>
+        exists ? [...prev, doctorId] : prev.filter((id) => id !== doctorId),
+      );
+      notify(err.message || "Impossible de mettre à jour les favoris", "error");
+    }
   };
 
   // Maps DB roles to UI route spaces

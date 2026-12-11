@@ -221,4 +221,30 @@ export const doctorsRepository = {
 
     return Array.from(map.values());
   },
+
+  findDoctorImageByUserId(doctorId) {
+    return prisma.doctor.findUnique({
+      where: { userId: doctorId },
+      select: {
+        userId: true,
+        profileImageUrl: true,
+        profileImagePath: true,
+      },
+    });
+  },
+
+  updateDoctorProfileImage(doctorId, { profileImageUrl, profileImagePath }) {
+    return prisma.doctor.update({
+      where: { userId: doctorId },
+      data: {
+        profileImageUrl,
+        profileImagePath,
+      },
+      select: {
+        userId: true,
+        profileImageUrl: true,
+        profileImagePath: true,
+      },
+    });
+  },
 };

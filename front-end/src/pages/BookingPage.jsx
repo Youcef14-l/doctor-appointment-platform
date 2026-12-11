@@ -13,6 +13,7 @@ import { NotFound } from "./NotFound";
 import { doctorsApi } from "../services/doctorsApi";
 import { appointmentsApi } from "../services/appointmentsApi";
 import { mapDoctorToUi } from "../utils/mappers";
+import { DoctorAvatar } from "../../components/doctor/doctor-avatar";
 
 const today = () => new Date().toISOString().slice(0, 10);
 
@@ -245,7 +246,12 @@ export function BookingPage({ id }) {
           <aside className="surface booking-summary">
             <h3>Votre praticien</h3>
             <div className="summary-doctor">
-              <img src={doctor.photo} alt="" />
+              <DoctorAvatar
+                src={doctor.photo}
+                firstName={doctor.prenom}
+                lastName={doctor.nom}
+                decorative
+              />
               <div>
                 <b>
                   Dr {doctor.prenom} {doctor.nom}

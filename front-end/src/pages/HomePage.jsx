@@ -18,6 +18,7 @@ import {
   UsersRound,
 } from "lucide-react";
 import { fr } from "../data/fr";
+import { DoctorAvatar } from "@/components/doctor/doctor-avatar";
 import { useApp } from "../context/app-context";
 import { DoctorCard } from "@/components/doctor/doctor-card";
 import { doctorsApi } from "../services/doctorsApi";
@@ -195,7 +196,14 @@ export function HomePage() {
             <div className="hero-proof fade-up" style={delay(3, 100)}>
               <div className="mini-avatars">
                 {doctors.slice(0, 3).map((d) => (
-                  <img src={d.photo} alt="" key={d.id} />
+                  <DoctorAvatar
+                    key={d.id}
+                    src={d.photo}
+                    firstName={d.prenom}
+                    lastName={d.nom}
+                    decorative
+                    className="mini-avatar-item"
+                  />
                 ))}
               </div>
               <span>

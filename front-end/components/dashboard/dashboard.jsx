@@ -18,6 +18,8 @@ import {
   Star,
   ChevronRight,
   CheckCircle2,
+  Bell,
+  CheckCheck,
 } from "lucide-react";
 import {
   AreaChart,
@@ -54,7 +56,7 @@ const config = {
       ["rendez-vous", "Mes rendez-vous", CalendarDays],
       ["favoris", "Mes favoris", Heart],
       ["profil", "Mon profil", UserRound],
-      ["parametres", "Paramètres", Settings],
+      ["notifications", "Notifications", Bell],
     ],
   },
   "medecin-espace": {
@@ -69,6 +71,7 @@ const config = {
       ["profil", "Mon profil", UserRound],
       ["abonnement", "Abonnement", CreditCard],
       ["avis", "Avis patients", MessageSquare],
+      ["notifications", "Notifications", Bell],
     ],
   },
   admin: {
@@ -85,7 +88,7 @@ const config = {
       ["abonnements", "Abonnements", CheckCircle2],
       ["paiements", "Paiements", CreditCard],
       ["statistiques", "Statistiques", LayoutDashboard],
-      ["parametres", "Paramètres", Settings],
+      ["notifications", "Notifications", Bell],
     ],
   },
 };
@@ -165,87 +168,128 @@ function Chart({ data, bar = false }) {
   );
 }
 
-function SettingsPanel() {
+function NotificationsPanel() {
   const { notify } = useApp();
   const [notifications, setNotifications] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+
+  const loadNotifications = useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await platformApi.getMyNotifications();
+      setNotifications(res.data || []);
+    } catch (err) {
+      notify(err.message || "Impossible de charger les notifications", "error");
+    } finally {
+      setLoading(false);
+    }
+  }, [notify]);
 
   useEffect(() => {
-    platformApi
-      .getMyNotifications()
-      .then((res) => setNotifications(res.data || []))
-      .catch(() => {});
-  }, []);
+    loadNotifications();
+  }, [loadNotifications]);
+
+  const handleMarkRead = async (id) => {
+    try {
+      await platformApi.markNotificationRead(id);
+      setNotifications((prev) =>
+        prev.map((n) => (n.id === id ? { ...n, read: true } : n)),
+      );
+    } catch (err) {
+      notify(err.message || "Action impossible", "error");
+    }
+  };
+
+  const handleMarkAllRead = async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await platformApi.markAllNotificationsRead();
+      setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+      notify("Toutes les notifications ont été marquées comme lues");
+    } catch (err) {
+      notify(err.message || "Action impossible", "error");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const unreadCount = notifications.filter((n) => !n.read).length;
 
   return (
-    <div className="form-stack">
-      <div className="surface form-card">
-        <h2>Préférences</h2>
-        <p>Gérez les préférences de votre espace.</p>
-        <form
-          className="form-stack"
-          onSubmit={(e) => {
-            e.preventDefault();
-            notify("Préférences enregistrées");
-          }}
-        >
-          <label className="check-line">
-            <input type="checkbox" defaultChecked /> Recevoir les notifications de
-            rendez-vous
-          </label>
-          <label className="check-line">
-            <input type="checkbox" defaultChecked /> Recevoir les rappels de
-            consultation
-          </label>
-          <label className="field">
-            Langue
-            <select defaultValue="Français">
-              <option>Français</option>
-              <option>Arabe</option>
-            </select>
-          </label>
-          <button className="button button-primary">Enregistrer</button>
-        </form>
-      </div>
-
-      <div className="surface form-card">
-        <h2>Notifications récentes</h2>
-        {notifications.length === 0 ? (
-          <p className="muted">Aucune notification récente pour cette session.</p>
-        ) : (
-          notifications.map((n) => (
-            <div className="summary-total" key={n.id}>
-              <span>
-                <b>{n.title}</b> — {n.message}
-              </span>
-              <small className="muted">{String(n.createdAt).slice(11, 16)}</small>
-            </div>
-          ))
+    <div className="surface form-card">
+      <div className="table-toolbar" style={{ marginBottom: 16 }}>
+        <div>
+          <h2>Notifications ({unreadCount} non lue{unreadCount > 1 ? "s" : ""})</h2>
+          <p>Suivez les événements liés à vos rendez-vous et votre compte.</p>
+        </div>
+        {unreadCount > 0 && (
+          <button
+            type="button"
+            className="button button-soft"
+            onClick={handleMarkAllRead}
+            disabled={busy}
+          >
+            <CheckCheck size={16} /> Tout marquer comme lu
+          </button>
         )}
       </div>
+
+      {loading ? (
+        <p className="muted">Chargement des notifications...</p>
+      ) : notifications.length === 0 ? (
+        <p className="muted">Aucune notification pour le moment.</p>
+      ) : (
+        <div className="notifications-list">
+          {notifications.map((n) => (
+            <div
+              className={`notification-item ${n.read ? "read" : "unread"}`}
+              key={n.id}
+            >
+              <div>
+                <strong>{n.title}</strong>
+                <p>{n.message}</p>
+                <small className="muted">
+                  {new Date(n.createdAt).toLocaleString("fr-FR", {
+                    dateStyle: "short",
+                    timeStyle: "short",
+                  })}
+                </small>
+              </div>
+              {!n.read && (
+                <button
+                  type="button"
+                  className="button button-soft"
+                  onClick={() => handleMarkRead(n.id)}
+                >
+                  Marquer lu
+                </button>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
 
 function FavoritesPanel() {
-  const { favorites } = useApp();
+  const { favorites, notify } = useApp();
   const [favoriteDoctors, setFavoriteDoctors] = useState([]);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    if (!favorites.length) {
-      setFavoriteDoctors([]);
-      return;
-    }
     let active = true;
     setLoading(true);
-    Promise.all(favorites.map((id) => doctorsApi.getById(id).catch(() => null)))
-      .then((results) => {
+    platformApi
+      .getMyFavorites()
+      .then((res) => {
         if (!active) return;
-        setFavoriteDoctors(
-          results
-            .filter((r) => r?.data)
-            .map((r) => mapDoctorToUi(r.data)),
-        );
+        setFavoriteDoctors((res.data || []).map(mapDoctorToUi));
+      })
+      .catch((err) => {
+        if (active) notify(err.message || "Erreur lors du chargement des favoris", "error");
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -253,7 +297,7 @@ function FavoritesPanel() {
     return () => {
       active = false;
     };
-  }, [favorites]);
+  }, [favorites, notify]);
 
   if (loading) {
     return (
@@ -575,14 +619,14 @@ export function Dashboard({ section, page = "" }) {
         <ProfileForm section={section} />
       </>
     );
-  } else if (page === "parametres") {
+  } else if (page === "notifications" || page === "parametres") {
     content = (
       <>
         <Title
-          title="Paramètres"
-          description="Personnalisez votre expérience."
+          title="Notifications"
+          description="Consultez l’historique de vos notifications."
         />
-        <SettingsPanel />
+        <NotificationsPanel />
       </>
     );
   } else if (page === "planning" && section === "medecin-espace") {

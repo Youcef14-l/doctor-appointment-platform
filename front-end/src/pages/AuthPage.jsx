@@ -1,7 +1,7 @@
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
-import { ArrowLeft, ArrowRight } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 import { useApp } from "../context/app-context";
 
 function destinationForRole(role) {
@@ -25,7 +25,6 @@ export function AuthPage({ kind, role: chosenRole }) {
   const {
     register,
     handleSubmit,
-    setValue,
     formState: { errors },
   } = useForm();
   const [show, setShow] = useState(false);
@@ -96,11 +95,6 @@ export function AuthPage({ kind, role: chosenRole }) {
     }
   };
 
-  const fillDemo = (email, password) => {
-    setValue("email", email);
-    setValue("password", password);
-  };
-
   return (
     <main className="auth-bg">
       <div className="auth-card">
@@ -160,41 +154,6 @@ export function AuthPage({ kind, role: chosenRole }) {
                 {submitting ? "Connexion..." : "Se connecter"}
               </button>
             </form>
-
-            <div className="demo-roles" style={{ marginTop: 18 }}>
-              {[
-                [
-                  "sarah.bensalem@masante.dz",
-                  "Password123!",
-                  "Compte Patient (Sarah Bensalem)",
-                  "Pré-remplir les identifiants patient",
-                ],
-                [
-                  "amel.benali@masante.dz",
-                  "Password123!",
-                  "Compte Médecin (Dr Amel Benali)",
-                  "Pré-remplir les identifiants médecin",
-                ],
-                [
-                  "admin@masante.dz",
-                  "Admin123!",
-                  "Compte Administrateur",
-                  "Pré-remplir les identifiants admin",
-                ],
-              ].map(([email, pwd, title, desc]) => (
-                <button
-                  type="button"
-                  key={email}
-                  onClick={() => fillDemo(email, pwd)}
-                >
-                  <span>
-                    <b>{title}</b>
-                    <small>{desc}</small>
-                  </span>
-                  <ArrowRight size={17} />
-                </button>
-              ))}
-            </div>
           </>
         ) : (
           <form onSubmit={handleSubmit(onRegisterSubmit)} className="form-stack">

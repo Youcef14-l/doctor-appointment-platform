@@ -1,41 +1,35 @@
-import crypto from "node:crypto";
 import { DOMAIN_EVENTS } from "./notifications.events.js";
 import { domainEventBus } from "./notifications.observers.js";
+import { notificationsRepository } from "./notifications.repository.js";
 import { ConsoleEmailAdapter } from "../../patterns/adapters/consoleEmail.adapter.js";
 import { ConsoleSmsAdapter } from "../../patterns/adapters/consoleSms.adapter.js";
 
 /**
- * In-memory notification feed (the existing Prisma schema does not include a
- * Notification table; see docs/architecture.md for the proposed migration).
+ * DESIGN PATTERN: Observer + Adapter + Dependency Injection
+ *
+ * NotificationService subscribes to domain events on `DomainEventBus`,
+ * persists in-app notifications via `notificationsRepository`, and delegates
+ * external channel delivery to `NotificationChannelAdapter` implementations.
  */
-const userNotifications = new Map();
-
-function pushInAppNotification(userId, item) {
-  if (!userId) return;
-  if (!userNotifications.has(userId)) {
-    userNotifications.set(userId, []);
-  }
-  const list = userNotifications.get(userId);
-  list.unshift({
-    id: crypto.randomUUID(),
-    read: false,
-    createdAt: new Date().toISOString(),
-    ...item,
-  });
-  if (list.length > 50) list.length = 50;
-}
-
 export function createNotificationService({
   eventBus = domainEventBus,
   emailAdapter = new ConsoleEmailAdapter(),
   smsAdapter = new ConsoleSmsAdapter(),
+  repo = notificationsRepository,
 } = {}) {
   let initialized = false;
 
   async function dispatch({ userId, email, phone, title, message, event, metadata }) {
-    pushInAppNotification(userId, { event, title, message, metadata });
-
     const tasks = [];
+
+    if (userId && repo?.create) {
+      tasks.push(
+        repo.create({ userId, event, title, message, metadata }).catch((err) => {
+          console.error("[NotificationService] Failed to persist notification:", err?.message || err);
+        }),
+      );
+    }
+
     if (email) {
       tasks.push(
         emailAdapter.send({
@@ -197,18 +191,13 @@ export function createNotificationService({
   return {
     registerDefaultObservers,
     getUserNotifications(userId) {
-      return userNotifications.get(userId) || [];
+      return repo.findByUserId(userId);
     },
     markAsRead(userId, notificationId) {
-      const list = userNotifications.get(userId) || [];
-      const item = list.find((n) => n.id === notificationId);
-      if (item) item.read = true;
-      return item || null;
+      return repo.markAsRead(userId, notificationId);
     },
     markAllAsRead(userId) {
-      const list = userNotifications.get(userId) || [];
-      for (const item of list) item.read = true;
-      return list.length;
+      return repo.markAllAsRead(userId);
     },
   };
 }
